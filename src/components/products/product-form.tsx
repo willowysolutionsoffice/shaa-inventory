@@ -337,7 +337,7 @@ function BarcodePanel({ sku }: { sku: string }) {
       JsBarcode(svgRef.current, sku, {
         format: "CODE128",
         width: 2,
-        height: 60,
+        height: 50,
         displayValue: true,
         fontSize: 11,
         margin: 6,
