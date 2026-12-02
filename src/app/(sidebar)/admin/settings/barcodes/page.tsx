@@ -46,7 +46,7 @@ const empty = (): Omit<StickerSetting, "id" | "isDefault"> => ({
   labelWidthMm: 38,
   labelHeightMm: 25,
   columns: 2,
-  barcodeHeightMm: 9,
+  barcodeHeightMm: 14,
   showBrand: true,
   showPrice: true,
   showSku: true,
