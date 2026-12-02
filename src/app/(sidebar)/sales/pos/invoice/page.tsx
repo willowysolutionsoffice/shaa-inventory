@@ -18,7 +18,7 @@ import { getSalesList, getSaleById, deleteSale } from "@/actions/sales-action";
 import { formatCurrency } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { printThermalDirect } from "@/lib/thermal-print";
+import { printThermalDirect, resolveBranch } from "@/lib/thermal-print";
 import { InvoiceEditDialog } from "@/components/sales/invoice-edit-dialog";
 import {
   AlertDialog,
@@ -174,6 +174,7 @@ const handleThermalPrint = async (sale: SaleRow) => {
     const itemDiscountTotal = (full.items ?? []).reduce((s: number, i: any) => s + Number(i.discount ?? 0), 0);
 
     await printThermalDirect({
+      /* branch header comes from the sale's branch, falling back to config */
       invoiceNo:      full.invoiceNo ?? "—",
       date,
       time,
@@ -186,7 +187,7 @@ const handleThermalPrint = async (sale: SaleRow) => {
       grandTotal:     Number(full.grandTotal ?? 0),
       payments:       safePayments,
       change:         Math.max(0, amountPaid - Number(full.grandTotal ?? 0)),
-    });
+    }, resolveBranch((full as any).branch));
   } catch {
     toast.error("Failed to print.");
   }

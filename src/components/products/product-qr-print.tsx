@@ -48,7 +48,7 @@ const FALLBACK_SETTING: BarcodeStickerSetting = {
   id: "fallback",
   name: "Fallback",
   isDefault: false,
-  labelWidthMm: 38, labelHeightMm: 25, columns: 2, barcodeHeightMm: 9,
+  labelWidthMm: 38, labelHeightMm: 25, columns: 2, barcodeHeightMm: 14,
   showBrand: true, showPrice: true, showSku: true,
   continuousFeed: true,
   topMarginIn: 0.1, leftMarginIn: 0.1,
@@ -91,7 +91,7 @@ export function ProductQrPrint({
       JsBarcode(svgRef.current, sku, {
         format: "CODE128",
         width: 1,
-        height: 26,
+        height: 38,
         displayValue: false,
         margin: 0,
         background: "#ffffff",
@@ -277,7 +277,7 @@ export function ProductQrPrint({
             .brand-top {
               font-family: Arial, Helvetica, sans-serif;
               font-size: 6.5pt;
-              font-weight: 900;
+              font-weight: 600;
               color: #000000;
               letter-spacing: 0.35px;
               text-align: center;
@@ -288,7 +288,7 @@ export function ProductQrPrint({
             .product-name {
               font-family: Arial, Helvetica, sans-serif;
               font-size: 5.6pt;
-              font-weight: 900;
+              font-weight: 400;
               color: #000000;
               text-align: center;
               line-height: 1;
@@ -314,12 +314,14 @@ export function ProductQrPrint({
               width: 28mm;
               height: ${setting.barcodeHeightMm}mm;
               flex-shrink: 0;
+              /* raw bars: no anti-aliased grey edges for the thermal head */
+              shape-rendering: crispEdges;
             }
 
             .fabstory-vertical {
               font-family: Arial, Helvetica, sans-serif;
               font-size: 5pt;
-              font-weight: 900;
+              font-weight: 400;
               color: #000000;
               writing-mode: vertical-rl;
               white-space: nowrap;
@@ -333,7 +335,7 @@ export function ProductQrPrint({
             .price {
               font-family: Arial, Helvetica, sans-serif;
               font-size: 7.3pt;
-              font-weight: 900;
+              font-weight: 700;
               color: #000000;
               text-align: center;
               line-height: 1;
@@ -343,7 +345,7 @@ export function ProductQrPrint({
             .sku-bottom {
               font-family: Arial, Helvetica, sans-serif;
               font-size: 4.6pt;
-              font-weight: 700;
+              font-weight: 400;
               color: #000000;
               text-align: center;
               line-height: 1;
@@ -363,7 +365,7 @@ export function ProductQrPrint({
                 JsBarcode(el, ${JSON.stringify(sku)}, {
                   format: "CODE128",
                   width: 1,
-                  height: 26,
+                  height: 38,
                   displayValue: false,
                   margin: 0,
                   background: "#ffffff",
@@ -447,7 +449,7 @@ export function ProductQrPrint({
               {setting.showBrand && <span
                 style={{
                   fontSize: 11,
-                  fontWeight: 900,
+                  fontWeight: 700,
                   color: "#000",
                   letterSpacing: 0.35,
                   lineHeight: 1,
@@ -461,7 +463,7 @@ export function ProductQrPrint({
               <span
                 style={{
                   fontSize: 9,
-                  fontWeight: 900,
+                  fontWeight: 400,
                   color: "#000",
                   lineHeight: 1,
                   width: "100%",
@@ -490,16 +492,17 @@ export function ProductQrPrint({
                   ref={svgRef}
                   style={{
                     width: 140,
-                    height: 43,
+                    height: 60,
                     display: "block",
                     flexShrink: 0,
+                    shapeRendering: "crispEdges",
                   }}
                 />
 
                 <div
                   style={{
                     fontSize: 7,
-                    fontWeight: 900,
+                    fontWeight: 400,
                     color: "#000",
                     writingMode: "vertical-rl",
                     whiteSpace: "nowrap",
@@ -515,7 +518,7 @@ export function ProductQrPrint({
               {setting.showPrice && <span
                 style={{
                   fontSize: 12,
-                  fontWeight: 900,
+                  fontWeight: 700,
                   color: "#000",
                   lineHeight: 1,
                   width: "100%",
@@ -528,7 +531,7 @@ export function ProductQrPrint({
               {setting.showSku && <span
                 style={{
                   fontSize: 7,
-                  fontWeight: 700,
+                  fontWeight: 400,
                   color: "#000",
                   lineHeight: 1,
                   width: "100%",

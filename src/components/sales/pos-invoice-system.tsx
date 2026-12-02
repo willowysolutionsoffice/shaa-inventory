@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAction } from "next-safe-action/hooks";
 import {
@@ -9,7 +9,15 @@ import {
   CreditCard, Wallet, IndianRupee, AlertTriangle, FileText, Pencil,
 } from "lucide-react";
 import { toast } from "sonner";
-import { printHtmlWithQZ } from "@/lib/thermal-print";
+import {
+  buildThermalReceiptHtml,
+  formatAmount,
+  printHtmlWithQZ,
+  resolveBranch,
+  shortBillNo,
+  THERMAL_STYLE,
+  THERMAL_TERMS,
+} from "@/lib/thermal-print";
 import { posRefund } from "@/actions/sales-return-action";
 import { InvoiceEditDialog } from "./invoice-edit-dialog";
 
@@ -113,198 +121,178 @@ function MethodIcon({ method, size = 13 }: { method: string; size?: number }) {
   return <IndianRupee size={size} />;
 }
 
-// ── Shared payment breakdown — on-screen receipt ─────────────────────────────
-
-function PaymentBreakdown({ payments, change }: { payments: InvoicePayment[]; change: number }) {
-  const isSplit = payments.length > 1;
-  return (
-    <div>
-      {isSplit ? (
-        <>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#000", marginTop: 2, fontWeight: 900 }}>
-            <span>Paid via:</span>
-            <span>Split Payment</span>
-          </div>
-          {payments.map((p, i) => (
-            <div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#000", paddingLeft: 8, fontWeight: 900 }}>
-              <span>↳ {methodLabel(p.method)}:</span>
-              <span>{p.amount.toLocaleString("en-IN")}</span>
-            </div>
-          ))}
-        </>
-      ) : (
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#000", marginTop: 2, fontWeight: 900 }}>
-          <span>Paid via:</span>
-          <span>{methodLabel(payments[0].method)}</span>
-        </div>
-      )}
-      {change > 0 && (
-        <div style={{ display: "flex", justifyContent: "space-between", color: "#000", fontWeight: 900 }}>
-          <span>Change:</span>
-          <span>{change.toLocaleString("en-IN")}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── Payment HTML for the thermal print popup ──────────────────────────────────
-
-function buildPaymentHtml(payments: InvoicePayment[], change: number): string {
-  const isSplit = payments.length > 1;
-
-  const changeRow = change > 0
-    ? `<div class="bold" style="display:flex;justify-content:space-between;margin-top:2px;font-size:11px;"><span>Change:</span><span>${change.toLocaleString("en-IN")}</span></div>`
-    : "";
-
-  if (!isSplit) {
-    return `
-      <div class="bold" style="display:flex;justify-content:space-between;font-size:11px;margin-top:2px;">
-        <span>Paid via:</span>
-        <span>${methodLabel(payments[0].method)}</span>
-      </div>
-      ${changeRow}
-    `;
-  }
-
-  const rows = payments.map((p) => `
-    <div class="bold" style="display:flex;justify-content:space-between;font-size:11px;padding-left:8px;">
-      <span>&#x21b3; ${methodLabel(p.method)}:</span>
-      <span>${p.amount.toLocaleString("en-IN")}</span>
-    </div>`).join("");
-
-  return `
-    <div class="bold" style="display:flex;justify-content:space-between;font-size:11px;margin-top:2px;">
-      <span>Paid via:</span><span>Split Payment</span>
-    </div>
-    ${rows}
-    ${changeRow}
-  `;
-}
 // ── ThermalReceipt (on-screen preview) ───────────────────────────────────────
+// Mirrors buildThermalReceiptHtml() using the shared THERMAL_STYLE values, so
+// the preview and the printed receipt have the same width, columns and fonts.
 
 function ThermalReceipt({ invoice, payments }: { invoice: POSInvoice; payments: InvoicePayment[] }) {
+  const S = THERMAL_STYLE;
   const { date, time } = fmtDate(invoice.date);
-  const dashed = "1px dashed #000";
-  const solid = "1px solid #000";
+  const billNo = shortBillNo(invoice.invoiceNo);
+  const qtyTotal = invoice.items.reduce((sum, item) => sum + toNum(item.qty), 0);
+
+  const safePayments = payments.filter((p) => toNum(p.amount) > 0);
+  const change = toNum(invoice.change);
+  const paidTotal =
+    safePayments.reduce((sum, p) => sum + toNum(p.amount), 0) - Math.max(0, change);
+
+  const buyer =
+    invoice.customer.name && invoice.customer.name !== "Select a Customer"
+      ? invoice.customer.name
+      : "Walk-in Customer";
+
+  const numCell: React.CSSProperties = { textAlign: "right", paddingRight: S.numberPaddingRightPx };
+  const cell: React.CSSProperties = { padding: `${S.cellPaddingYpx}px 0`, verticalAlign: "top" };
+  const small: React.CSSProperties = { fontSize: S.smallFontSizePx };
 
   return (
-    // Add fontWeight: 700 to the root div of ThermalReceipt:
     <div
       id="print-receipt"
       style={{
-        fontFamily: "'Courier New', Courier, monospace",
-        fontSize: 11,
-        lineHeight: 1.55,
+        width: S.sheetWidthPx,
+        margin: "0 auto",
+        padding: `${S.sheetPaddingTopMm}mm 0`,
+        fontFamily: S.fontFamily,
+        fontSize: S.fontSizePx,
+        lineHeight: S.lineHeight,
+        fontWeight: 400,
         color: "#000000",
         background: "white",
-        width: 300,
-        padding: "18px 16px",
-        fontWeight: 800,        // ← ADD THIS
         boxShadow: "0 4px 24px rgba(0,0,0,0.13)",
         borderRadius: 4,
       }}
     >
-      <div style={{ textAlign: "center", marginBottom: 10 }}>
-        <div style={{ fontWeight: 900, fontSize: 17, letterSpacing: 1.5, textTransform: "uppercase", color: "#000" }}>SHAASHOPY</div>
-        <div style={{ fontSize: 10, marginTop: 1, color: "#000" }}>2ND FLOOR, HILITE MALL</div>
-        <div style={{ fontSize: 10, color: "#000" }}>PH: +91 9847640052</div>
-        <div style={{ fontSize: 10, color: "#000" }}>GSTIN: 32AFJFS9358F1ZN</div>
-      </div>
-
-      <div style={{ borderTop: dashed, borderBottom: dashed, padding: "5px 0", marginBottom: 8, color: "#000" }}>
-        <div style={{ display: "flex", justifyContent: "space-between" }}>
-          <span>Bill No : <strong>{invoice.invoiceNo}</strong></span>
-          <span>Date : {date}</span>
+      <div style={{ textAlign: "center", marginBottom: 4 }}>
+        <div style={{ fontSize: S.headerFontSizePx, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase" }}>
+          {resolveBranch(invoice.branch?.name).name}
         </div>
-        <div style={{ textAlign: "right" }}>Time : {time}</div>
+        <div style={{ ...small, marginTop: 1 }}>GSTIN/UIN: {resolveBranch(invoice.branch?.name).gstin}</div>
+        <div style={small}>
+          State Name: {resolveBranch(invoice.branch?.name).state}, Code: {resolveBranch(invoice.branch?.name).stateCode}
+        </div>
       </div>
 
-      <div style={{ marginBottom: 6, color: "#000" }}>
-        <div>To :</div>
-        {invoice.customer.name && invoice.customer.name !== "Select a Customer" && (
-          <div style={{ paddingLeft: 8, fontWeight: 700, color: "#000" }}>{invoice.customer.name}</div>
-        )}
-        {invoice.customer.phone && (
-          <div style={{ paddingLeft: 8, fontSize: 10, color: "#000" }}>{invoice.customer.phone}</div>
-        )}
+      <div style={{ borderTop: "1px solid #000", margin: "3px 0" }} />
+
+      <div style={{ margin: "4px 0" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+          <span>Bill No.: {billNo}</span>
+          <span>Time: {time} hrs</span>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+          <span>Date: {date}</span>
+        </div>
+        <div style={{ marginTop: 2 }}>Buyer (Bill to): {buyer}</div>
       </div>
 
-      <table style={{ borderTop: dashed, width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+      <table
+        style={{
+          width: "100%",
+          borderCollapse: "collapse",
+          tableLayout: "fixed",
+          fontSize: S.fontSizePx,
+          fontWeight: 400,
+          color: "#000000",
+        }}
+      >
         <colgroup>
-          <col style={{ width: 18 }} /><col style={{ width: 42 }} /><col />
-          <col style={{ width: 26 }} /><col style={{ width: 50 }} /><col style={{ width: 50 }} />
+          {S.columns.map((width, i) => (
+            <col key={i} style={{ width }} />
+          ))}
         </colgroup>
         <thead>
-          <tr style={{ borderBottom: dashed, fontSize: 10, fontWeight: 700, color: "#000" }}>
-            <th style={{ textAlign: "left", padding: "4px 0 3px", color: "#000" }}>Sn</th>
-            <th style={{ textAlign: "left", padding: "4px 0 3px", color: "#000" }}>Code</th>
-            <th style={{ textAlign: "left", padding: "4px 0 3px", color: "#000" }}>Item</th>
-            <th style={{ textAlign: "center", padding: "4px 0 3px", color: "#000" }}>Qty</th>
-            <th style={{ textAlign: "right", padding: "4px 0 3px", color: "#000" }}>Rate</th>
-            <th style={{ textAlign: "right", padding: "4px 0 3px", color: "#000" }}>Total</th>
+          <tr style={{ borderBottom: "1px solid #000" }}>
+            <th style={{ ...cell, fontWeight: 400, textAlign: "left" }}>SI</th>
+            <th style={{ ...cell, fontWeight: 400, textAlign: "left" }}>Description</th>
+            <th style={{ ...cell, fontWeight: 400, textAlign: "center" }}>Qty</th>
+            <th style={{ ...cell, fontWeight: 400, ...numCell }}>Rate</th>
+            <th style={{ ...cell, fontWeight: 400, ...numCell }}>Amount</th>
           </tr>
         </thead>
         <tbody>
-          {invoice.items.map((item, i) => (
-            <tr key={item.id} style={{ borderBottom: i < invoice.items.length - 1 ? dashed : "none", fontSize: 11, color: "#000" }}>
-              <td style={{ padding: "4px 0", color: "#000" }}>{i + 1}</td>
-              <td style={{ padding: "4px 0", color: "#000", fontSize: 10 }}>{item.sku}</td>
-              <td style={{ padding: "4px 4px 4px 0", fontWeight: 700, color: "#000", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</td>
-              <td style={{ padding: "4px 0", textAlign: "center", color: "#000" }}>{item.qty}</td>
-              <td style={{ padding: "4px 0", textAlign: "right", color: "#000" }}>{item.unitPrice.toLocaleString("en-IN")}</td>
-              <td style={{ padding: "4px 0", textAlign: "right", fontWeight: 700, color: "#000" }}>{item.total.toLocaleString("en-IN")}</td>
+          {invoice.items.map((item, index) => (
+            <tr key={item.id}>
+              <td style={cell}>{index + 1}</td>
+              <td style={{ ...cell, paddingRight: 3, wordBreak: "break-word", overflowWrap: "anywhere", whiteSpace: "normal" }}>
+                {item.name}
+                {item.sku ? <div style={small}>{item.sku}</div> : null}
+              </td>
+              <td style={{ ...cell, textAlign: "center" }}>{item.qty}</td>
+              <td style={{ ...cell, ...numCell }}>{formatAmount(item.unitPrice)}</td>
+              <td style={{ ...cell, ...numCell }}>{formatAmount(item.total)}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
-      <div style={{ borderTop: dashed, paddingTop: 6, marginTop: 2, color: "#000" }}>
-        {invoice.couponDiscount > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between", color: "#000", fontSize: 10 }}>
-            <span>Coupon ({invoice.couponCode}):</span>
-            <span>-{invoice.couponDiscount.toLocaleString("en-IN")}</span>
-          </div>
-        )}
-        {invoice.manualDiscount > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between", color: "#000", fontSize: 10 }}>
+      {invoice.manualDiscount > 0 && (
+        <div style={{ marginTop: 2 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
             <span>Discount:</span>
-            <span>-{invoice.manualDiscount.toLocaleString("en-IN")}</span>
+            <span>-{formatAmount(invoice.manualDiscount)}</span>
+          </div>
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          borderTop: "1px solid #000",
+          marginTop: 4,
+          paddingTop: 4,
+          fontSize: S.totalFontSizePx,
+          fontWeight: 700,
+        }}
+      >
+        <span>Total</span>
+        <span style={{ marginLeft: "auto", marginRight: 10 }}>{qtyTotal}</span>
+        <span style={{ paddingRight: S.numberPaddingRightPx }}>&#8377; {formatAmount(invoice.grandTotal)}</span>
+      </div>
+
+      <div style={{ marginTop: 3 }}>
+        {safePayments.map((p, i) => (
+          <React.Fragment key={i}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+              <span>Cr/Dr {methodLabel(p.method)} :</span>
+              <span style={{ whiteSpace: "nowrap" }}>{formatAmount(p.amount)}</span>
+            </div>
+            {p.method.toLowerCase() === "card" && (
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span>Card No :</span>
+                <span style={{ whiteSpace: "nowrap" }}>XXXX XXXX XXXX</span>
+              </div>
+            )}
+          </React.Fragment>
+        ))}
+        {change > 0 && (
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+            <span>Change :</span>
+            <span style={{ whiteSpace: "nowrap" }}>{formatAmount(change)}</span>
           </div>
         )}
-        <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 900, fontSize: 14, borderTop: solid, marginTop: 4, paddingTop: 4, color: "#000" }}>
-          <span>Grand Total:</span>
-          <span>{toNum(invoice.grandTotal).toLocaleString("en-IN")}</span>
-        </div>
-        <PaymentBreakdown payments={payments} change={invoice.change} />
+        {safePayments.length > 0 && (
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontWeight: 400, marginTop: 4 }}>
+            <span>Total Paid</span>
+            <span style={{ whiteSpace: "nowrap" }}>{formatAmount(paidTotal)}</span>
+          </div>
+        )}
       </div>
 
-      <div style={{ borderTop: dashed, marginTop: 8, paddingTop: 6, color: "#000" }}>
-        <div style={{ display: "flex", justifyContent: "center" }}>
-          <span style={{ fontSize: 10, color: "#000", fontWeight: 700 }}>SALESMAN : </span>
-          <span style={{ fontSize: 10, fontWeight: 700, marginLeft: 4, color: "#000" }}>&nbsp;</span>
+      <div style={{ borderTop: "1px solid #000", marginTop: 8, paddingTop: 4, fontSize: S.termsFontSizePx }}>
+        <div style={{ textAlign: "center", fontWeight: 400, marginBottom: 3, letterSpacing: 0.3 }}>
+          TERMS &amp; CONDITIONS
         </div>
-        <div style={{ display: "flex", justifyContent: "center", marginTop: 2, fontSize: 10, color: "#000" }}>
-          Insta ID :&nbsp;<span style={{ fontWeight: 700, color: "#000" }}>shaashopy.hilitemall</span>
-        </div>
+        <ol style={{ paddingLeft: 14, margin: 0 }}>
+          {THERMAL_TERMS.map((term, i) => (
+            <li key={i} style={{ marginBottom: 1, wordBreak: "break-word" }}>{term}</li>
+          ))}
+        </ol>
       </div>
 
-      <div style={{ borderTop: solid, borderBottom: solid, marginTop: 10, padding: "8px 0", color: "#000" }}>
-        <div style={{ fontWeight: 700, fontSize: 11, marginBottom: 6, textDecoration: "underline", textAlign: "center", color: "#000" }}>TERMS AND CONDITIONS</div>
-        {[
-          "No Cash Refund",
-          "NO credit note will be issued",
-          "NO Guarantee is provided for fancy items",
-          "Exchange Within 3 Days (Only on Same Brand)",
-          "Only dry wash recommend for this material",
-          "We are under composition taxpayer, We are not collecting tax from customer",
-        ].map((line) => (
-          <div key={line} style={{ textAlign: "left", fontSize: 10, marginBottom: 2, color: "#000" }}>* {line}</div>
-        ))}
-      </div>
-
-      <div style={{ textAlign: "center", marginTop: 10, fontWeight: 700, fontSize: 11, letterSpacing: 0.5, color: "#000" }}>
-        THANK YOU VISIT AGAIN ;
+      <div style={{ textAlign: "center", marginTop: 8, fontWeight: 400, fontSize: S.fontSizePx, letterSpacing: 0.5 }}>
+        <div>THANK YOU FOR SHOPPING WITH US</div>
+        <div style={{ marginTop: 1 }}>VISIT AGAIN</div>
       </div>
     </div>
   );
@@ -325,8 +313,9 @@ function A4Invoice({ invoice, payments }: { invoice: POSInvoice; payments: Invoi
         <div>
           <div style={{ fontFamily: "serif", fontWeight: 700, fontSize: 28, letterSpacing: 2, textTransform: "uppercase" }}>SHAASHOPY</div>
           <div style={{ fontSize: 12, color: "#555", marginTop: 4, lineHeight: 1.6 }}>
-            2nd Floor, Hilite Mall, Calicut<br />
-            PH: +91 9847640052 • GSTIN: 32AFJFS9358F1ZN
+            {resolveBranch(invoice.branch?.name).address}
+            <br />
+            PH: {resolveBranch(invoice.branch?.name).phone} • GSTIN: {resolveBranch(invoice.branch?.name).gstin}
           </div>
         </div>
         <div style={{ textAlign: "right" }}>
@@ -714,169 +703,32 @@ export function POSInvoiceSystem({ invoice }: POSInvoiceSystemProps) {
   const printThermal = async () => {
     const { date, time } = fmtDate(invoice.date);
 
-    const itemRows = invoice.items.map((item, i) => `
-  <tr style="border-bottom:${i < invoice.items.length - 1 ? "1px dashed #000" : "none"};">
-    <td style="padding:4px 0;font-size:9px;">${i + 1}</td>
-    <td style="padding:4px 2px 4px 0;font-size:9px;word-break:break-all;line-height:1.3;">${item.sku}</td>
-    <td class="heavy" style="padding:4px 2px 4px 0;font-size:9px;word-break:break-word;line-height:1.3;">${item.name}</td>
-    <td style="padding:4px 0;text-align:center;font-size:9px;">${item.qty}</td>
-    <td style="padding:4px 0;text-align:right;font-size:9px;">${item.unitPrice.toLocaleString("en-IN")}</td>
-    <td class="heavy" style="padding:4px 0;text-align:right;font-size:9px;">${item.total.toLocaleString("en-IN")}</td>
-  </tr>`).join("");
-
-    const couponRow = invoice.couponDiscount > 0
-      ? `<div style="display:flex;justify-content:space-between;color:#000;font-size:10px;"><span>Coupon (${invoice.couponCode}):</span><span>-${invoice.couponDiscount.toLocaleString("en-IN")}</span></div>`
-      : "";
-    const discountRow = invoice.manualDiscount > 0
-      ? `<div style="display:flex;justify-content:space-between;color:#000;font-size:10px;"><span>Discount:</span><span>-${invoice.manualDiscount.toLocaleString("en-IN")}</span></div>`
-      : "";
-    const customerBlock = invoice.customer.name && invoice.customer.name !== "Select a Customer"
-      ? `<div style="padding-left:8px;font-weight:700;color:#000;">${invoice.customer.name}</div>`
-      : "";
-    const phoneBlock = invoice.customer.phone
-      ? `<div style="padding-left:8px;font-size:10px;color:#000;">${invoice.customer.phone}</div>`
-      : "";
-
-    const paymentHtml = buildPaymentHtml(payments, invoice.change);
-
-    const html = `
-      <html>
-        <head>
-  <title>Receipt - ${invoice.invoiceNo}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@500;700;800&display=swap" rel="stylesheet">
-  <style>
-    @page { size: auto; margin: 0; }
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    html, body {
-      width: 100%;
-      min-height: 100%;
-      margin: 0;
-      padding: 0;
-      background: #ffffff;
-      display: flex;
-      justify-content: center;
-      align-items: flex-start;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .thermal-sheet-wrapper {
-      width: 76mm;
-      max-width: 100%;
-      margin: 0 auto;
-      padding: 10px 8px;
-      font-family: 'Roboto Mono', 'Courier New', Courier, monospace;
-      font-size: 11px;
-      font-weight: 800;
-      line-height: 1.55;
-      color: #000000;
-      background: #ffffff;
-      box-sizing: border-box;
-    }
-    @media print {
-      html, body {
-        width: 100% !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        display: flex !important;
-        justify-content: center !important;
-        align-items: flex-start !important;
-        background: #ffffff !important;
-      }
-      .thermal-sheet-wrapper {
-        width: 76mm !important;
-        max-width: 100% !important;
-        margin: 0 auto !important;
-        padding: 8px 6px !important;
-      }
-    }
-    div, span, p {
-      font-family: 'Roboto Mono', 'Courier New', Courier, monospace;
-      font-weight: 800;
-      color: #000000;
-    }
-    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    th { font-weight: 900; color: #000; font-family: 'Roboto Mono', 'Courier New', Courier, monospace; }
-    td { font-weight: 800; color: #000; font-family: 'Roboto Mono', 'Courier New', Courier, monospace; }
-    strong { font-weight: 900; }
-    .bold  { font-weight: 900 !important; }
-    .heavy { font-weight: 900 !important; }
-  </style>
-</head>
-        <body>
-          <div class="thermal-sheet-wrapper">
-          <div style="text-align:center;margin-bottom:10px;">
-            <div style="font-weight:900;font-size:17px;letter-spacing:1.5px;text-transform:uppercase;color:#000;">SHAASHOPY</div>
-            <div style="font-size:10px;margin-top:1px;color:#000;">2ND FLOOR, HILITE MALL</div>
-            <div style="font-size:10px;color:#000;">PH: +91 9847640052</div>
-            <div style="font-size:10px;color:#000;">GSTIN: 32AFJFS9358F1ZN</div>
-          </div>
-          <div style="border-top:1px dashed #000;border-bottom:1px dashed #000;padding:5px 0;margin-bottom:8px;color:#000;">
-            <div style="display:flex;justify-content:space-between;">
-              <span>Bill No : <strong>${invoice.invoiceNo}</strong></span>
-              <span>Date : ${date}</span>
-            </div>
-            <div style="text-align:right;color:#000;">Time : ${time}</div>
-          </div>
-          <div style="margin-bottom:6px;color:#000;">
-            <div style="color:#000;">To :</div>
-            ${customerBlock}
-            ${phoneBlock}
-          </div>
-          <table style="border-top:1px dashed #000;">
-            <colgroup>
-  <col style="width:12px"/>
-  <col style="width:55px"/>
-  <col/>
-  <col style="width:20px"/>
-  <col style="width:50px"/>
-  <col style="width:50px"/>
-</colgroup>
-<thead>
-  <tr style="border-bottom:1px dashed #000;font-size:9px;">
-    <th style="text-align:left;padding:4px 0 3px;">Sn</th>
-    <th style="text-align:left;padding:4px 0 3px;">Code</th>
-    <th style="text-align:left;padding:4px 0 3px;">Item</th>
-    <th style="text-align:center;padding:4px 0 3px;">Qty</th>
-    <th style="text-align:right;padding:4px 0 3px;">Rate</th>
-    <th style="text-align:right;padding:4px 0 3px;">Total</th>
-  </tr>
-</thead>
-            <tbody>${itemRows}</tbody>
-          </table>
-          <div style="border-top:1px dashed #000;padding-top:6px;margin-top:2px;color:#000;">
-            ${couponRow}
-            ${discountRow}
-            <div style="display:flex;justify-content:space-between;font-weight:900;font-size:14px;border-top:1px solid #000;margin-top:4px;padding-top:4px;color:#000;">
-              <span>Grand Total:</span>
-              <span>${toNum(invoice.grandTotal).toLocaleString("en-IN")}</span>
-            </div>
-            ${paymentHtml}
-          </div>
-          <div style="border-top:1px dashed #000;margin-top:8px;padding-top:6px;text-align:center;font-size:10px;color:#000;">
-            <div style="color:#000;">SALESMAN :&nbsp;</div>
-            <div style="margin-top:2px;color:#000;">Insta ID :&nbsp;<span style="font-weight:700;color:#000;">shaashopy.hilitemall</span></div>
-          </div>
-          <div style="border-top:1px solid #000;border-bottom:1px solid #000;margin-top:10px;padding:8px 0;color:#000;">
-            <div style="font-weight:700;font-size:11px;margin-bottom:6px;text-decoration:underline;text-align:center;color:#000;">TERMS AND CONDITIONS</div>
-            <div style="font-size:10px;margin-bottom:2px;color:#000;">* No Cash Refund</div>
-            <div style="font-size:10px;margin-bottom:2px;color:#000;">* NO credit note will be issued</div>
-            <div style="font-size:10px;margin-bottom:2px;color:#000;">* NO Guarantee is provided for fancy items</div>
-            <div style="font-size:10px;margin-bottom:2px;color:#000;">* Exchange Within 3 Days (Only on Same Brand)</div>
-            <div style="font-size:10px;margin-bottom:2px;color:#000;">* Only dry wash recommend for this material</div>
-            <div style="font-size:10px;margin-bottom:2px;color:#000;">* We are under composition taxpayer, We are not collecting tax from customer</div>
-          </div>
-          <div style="text-align:center;margin-top:10px;font-weight:700;font-size:11px;letter-spacing:0.5px;color:#000;">THANK YOU VISIT AGAIN ;</div>
-          </div>
-        </body>
-      </html>
-    `;
+    const html = buildThermalReceiptHtml(
+      {
+        invoiceNo: invoice.invoiceNo,
+        date,
+        time,
+        customerName: invoice.customer.name,
+        customerPhone: invoice.customer.phone,
+        items: invoice.items.map((item) => ({
+          name: item.name,
+          sku: item.sku,
+          qty: toNum(item.qty),
+          unitPrice: toNum(item.unitPrice),
+          total: toNum(item.total),
+        })),
+        couponDiscount: toNum(invoice.couponDiscount),
+        couponCode: invoice.couponCode,
+        manualDiscount: toNum(invoice.manualDiscount),
+        grandTotal: toNum(invoice.grandTotal),
+        payments: payments.map((p) => ({
+          method: p.method,
+          amount: toNum(p.amount),
+        })),
+        change: toNum(invoice.change),
+      },
+      resolveBranch(invoice.branch?.name),
+    );
 
     await printHtmlWithQZ(html);
   };
