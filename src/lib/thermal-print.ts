@@ -3,13 +3,34 @@
 import qz from "qz-tray";
 import { toast } from "sonner";
 
+export const THERMAL_ROLL_WIDTH_MM = 80;
+const RECEIPT_WIDTH_MM = 70;
+
+export const CHEMMAD_RECEIPT_HEADER = {
+  name: "SHAASHOPY CHEMMAD",
+  gstin: "32AFJFS9358F2ZM",
+};
+
+const HILITE_MALL_RECEIPT_HEADER = {
+  name: "SHAASHOPY HILITE MALL",
+  gstin: "32AFJFS9358F1ZN",
+};
+
+export function thermalReceiptHeader(branchName: string, fallback = HILITE_MALL_RECEIPT_HEADER) {
+  if (/chemmad/i.test(branchName)) return CHEMMAD_RECEIPT_HEADER;
+  if (/hi\s*lite\s*mall/i.test(branchName)) return HILITE_MALL_RECEIPT_HEADER;
+  return fallback;
+}
+
 export interface ThermalPrintData {
   invoiceNo: string;
-  date: string;
-  time: string;
+  date: Date | string | null | undefined;
   customerName: string;
   customerPhone: string;
+  header?: typeof HILITE_MALL_RECEIPT_HEADER;
+  salesmanName?: string;
   items: { sku: string; name: string; qty: number; unitPrice: number; total: number }[];
+  itemDiscount?: number;
   couponDiscount: number;
   couponCode: string;
   manualDiscount: number;
@@ -21,36 +42,43 @@ export interface ThermalPrintData {
 function methodLabel(method: string) {
   const m = method.toLowerCase();
   if (m === "cash") return "Cash";
-  if (m === "card") return "Card";
+  if (m === "card") return "Cr/Dr Card";
   if (m === "upi") return "UPI";
   return method;
 }
 
-function buildPaymentHtml(payments: { method: string; amount: number }[], change: number): string {
-  const safePayments = payments.length > 0 ? payments : [{ method: "cash", amount: 0 }];
-  const isSplit = safePayments.length > 1;
-  const changeRow = change > 0
-    ? `<div class="bold" style="display:flex;justify-content:space-between;margin-top:2px;font-size:11px;"><span>Change:</span><span>${change.toLocaleString("en-IN")}</span></div>`
-    : "";
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
 
-  if (!isSplit) {
-    return `
-      <div class="bold" style="display:flex;justify-content:space-between;font-size:11px;margin-top:2px;">
-        <span>Paid via:</span>
-        <span>${methodLabel(safePayments[0].method)}</span>
-      </div>${changeRow}`;
-  }
+const formatAmount = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+}).format;
 
-  const rows = safePayments.map((p) => `
-    <div class="bold" style="display:flex;justify-content:space-between;font-size:11px;padding-left:8px;">
-      <span>&#x21b3; ${methodLabel(p.method)}:</span>
-      <span>${p.amount.toLocaleString("en-IN")}</span>
-    </div>`).join("");
+function formatColumnAmount(amount: number): string {
+  return formatAmount(amount).replace(/,/g, ",<wbr>");
+}
 
-  return `
-    <div class="bold" style="display:flex;justify-content:space-between;font-size:11px;margin-top:2px;">
-      <span>Paid via:</span><span>Split Payment</span>
-    </div>${rows}${changeRow}`;
+function summaryRow(label: string, value: string): string {
+  return `<div class="summary-row"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`;
+}
+
+function buildPaymentHtml({ payments, grandTotal, change }: ThermalPrintData): string {
+  const paymentLines = payments.length ? payments : [{ method: "cash", amount: grandTotal }];
+  const breakdown = paymentLines.map(({ method, amount }) => summaryRow(methodLabel(method), formatAmount(amount))).join("");
+  const changeRow = change > 0 ? summaryRow("Change", formatAmount(change)) : "";
+  const totalPaid = paymentLines.reduce((sum, payment) => sum + payment.amount, 0) - change;
+  return breakdown + changeRow + summaryRow("Total Paid", formatAmount(totalPaid));
+}
+
+function receiptDate(value: ThermalPrintData["date"]) {
+  const date = value instanceof Date ? value : new Date(value ?? "");
+  if (Number.isNaN(date.getTime())) return { day: "—", time: "—" };
+  return {
+    day: `${date.getDate()}-${date.getMonth() + 1}-${date.getFullYear()}`,
+    time: `${date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} hrs`,
+  };
 }
 
 async function setupQZSecurity() {
@@ -103,7 +131,7 @@ export function printHtmlViaBrowser(invoiceHtml: string) {
     iframe.style.position = "fixed";
     iframe.style.right = "0";
     iframe.style.bottom = "0";
-    iframe.style.width = "0";
+    iframe.style.width = `${THERMAL_ROLL_WIDTH_MM}mm`;
     iframe.style.height = "0";
     iframe.style.border = "none";
     iframe.style.zIndex = "-9999";
@@ -160,13 +188,16 @@ export async function printHtmlWithQZ(
       await qz.websocket.connect({ retries: 1, delay: 0.5 });
     }
 
-    const printer =
-      localStorage.getItem("pos_printer_name") || "Microsoft Print to PDF";
+    const printer = localStorage.getItem("pos_printer_name") || await qz.printers.getDefault();
+    if (fallbackToBrowser && (!printer || printer.toLowerCase().includes("pdf"))) {
+      printHtmlViaBrowser(invoiceHtml);
+      return;
+    }
 
     const config = qz.configs.create(printer, {
       margins: 0,
       units: "mm",
-      size: { width: 80 },
+      size: { width: THERMAL_ROLL_WIDTH_MM },
       scaleContent: false,
       rasterize: false,
     });
@@ -177,6 +208,7 @@ export async function printHtmlWithQZ(
         format: "html",
         flavor: "plain",
         data: invoiceHtml,
+        options: { pageWidth: RECEIPT_WIDTH_MM },
       },
     ]);
 
@@ -196,163 +228,145 @@ export async function printHtmlWithQZ(
 }
 
 export function buildThermalReceiptHtml(data: ThermalPrintData): string {
-  const itemRows = data.items.map((item, i) => `
-  <tr style="border-bottom:${i < data.items.length - 1 ? "1px dashed #000" : "none"};">
-    <td style="padding:4px 0;font-size:9px;">${i + 1}</td>
-    <td style="padding:4px 2px 4px 0;font-size:9px;word-break:break-all;line-height:1.3;">${item.sku}</td>
-    <td class="heavy" style="padding:4px 2px 4px 0;font-size:9px;word-break:break-word;line-height:1.3;">${item.name}</td>
-    <td style="padding:4px 0;text-align:center;font-size:9px;">${item.qty}</td>
-    <td style="padding:4px 0;text-align:right;font-size:9px;">${item.unitPrice.toLocaleString("en-IN")}</td>
-    <td class="heavy" style="padding:4px 0;text-align:right;font-size:9px;">${item.total.toLocaleString("en-IN")}</td>
-  </tr>`).join("");
+  const header = data.header ?? HILITE_MALL_RECEIPT_HEADER;
+  const { day, time } = receiptDate(data.date);
+  const itemRows = data.items.map((item, index) => `
+    <tr>
+      <td>${index + 1}</td>
+      <td class="item">${escapeHtml(item.name)}</td>
+      <td class="code">${escapeHtml(item.sku)}</td>
+      <td class="number">${item.qty}</td>
+      <td class="number">${formatColumnAmount(item.unitPrice)}</td>
+      <td class="number">${formatColumnAmount(item.total)}</td>
+    </tr>`).join("");
+  const totalQty = data.items.reduce((sum, item) => sum + item.qty, 0);
 
-  const couponRow = data.couponDiscount > 0
-    ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#000;"><span>Coupon (${data.couponCode}):</span><span>-${data.couponDiscount.toLocaleString("en-IN")}</span></div>`
-    : "";
+  const discounts = [
+    { label: "Item Discounts", amount: data.itemDiscount ?? 0 },
+    { label: `Coupon (${data.couponCode})`, amount: data.couponDiscount },
+    { label: "Discount", amount: data.manualDiscount },
+  ].filter(({ amount }) => amount > 0)
+    .map(({ label, amount }) => summaryRow(label, formatAmount(-amount))).join("");
 
-  const discountRow = data.manualDiscount > 0
-    ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#000;"><span>Discount:</span><span>-${data.manualDiscount.toLocaleString("en-IN")}</span></div>`
-    : "";
+  const customer = data.customerName === "Select a Customer" ? "" : data.customerName;
 
-  const customerBlock = data.customerName && data.customerName !== "Select a Customer"
-    ? `<div style="padding-left:8px;font-weight:700;color:#000;">${data.customerName}</div>`
-    : "";
-
-  const phoneBlock = data.customerPhone
-    ? `<div style="padding-left:8px;font-size:10px;color:#000;">${data.customerPhone}</div>`
-    : "";
-
-  return `
-    <html><head>
-  <title>Receipt - ${data.invoiceNo}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Receipt - ${escapeHtml(data.invoiceNo)}</title>
   <style>
     @page { size: auto; margin: 0; }
-    * {
-      box-sizing: border-box;
+    * { box-sizing: border-box; }
+    body {
       margin: 0;
-      padding: 0;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
+      background: #fff;
+      color: #000;
+      font: 9.5pt/1.18 Arial, "Liberation Sans", sans-serif;
     }
-    html, body {
-      width: 100%;
-      min-height: 100%;
-      margin: 0;
-      padding: 0;
-      background: #ffffff;
-      display: flex;
-      justify-content: center;
-      align-items: flex-start;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .thermal-sheet-wrapper {
-      width: 76mm;
+    .receipt {
+      width: ${RECEIPT_WIDTH_MM}mm;
       max-width: 100%;
       margin: 0 auto;
-      padding: 10px 8px;
-      font-family: 'Roboto Mono', 'Courier New', Courier, monospace;
-      font-size: 11px;
-      font-weight: 800;
-      line-height: 1.55;
-      color: #000000;
-      background: #ffffff;
-      box-sizing: border-box;
+      padding: 2mm;
+      overflow-wrap: break-word;
     }
-    @media print {
-      html, body {
-        width: 100% !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        display: flex !important;
-        justify-content: center !important;
-        align-items: flex-start !important;
-        background: #ffffff !important;
-      }
-      .thermal-sheet-wrapper {
-        width: 76mm !important;
-        max-width: 100% !important;
-        margin: 0 auto !important;
-        padding: 8px 6px !important;
-      }
-    }
-    div, span, p {
-      font-family: 'Roboto Mono', 'Courier New', Courier, monospace;
-      font-weight: 800;
-      color: #000000;
-    }
-    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    th { font-weight: 900; color: #000; font-family: 'Roboto Mono', 'Courier New', Courier, monospace; }
-    td { font-weight: 800; color: #000; font-family: 'Roboto Mono', 'Courier New', Courier, monospace; }
-    strong { font-weight: 900; }
-    .bold  { font-weight: 900 !important; }
-    .heavy { font-weight: 900 !important; }
+    .store, .footer { text-align: center; }
+    h1 { font-size: 10pt; margin: 0; }
+    h2 { margin: 0; font-size: inherit; font-weight: 400; }
+    .voucher-title { margin-top: 1.5mm; text-align: center; }
+    .bill-line { display: flex; justify-content: space-between; }
+    .bill-no { min-width: 0; margin-right: 2mm; overflow-wrap: anywhere; }
+    .bill-time { white-space: nowrap; }
+    .field-label { display: inline-block; min-width: 13mm; }
+    table { border-collapse: collapse; table-layout: fixed; width: 100%; }
+    thead { border-bottom: 0.2mm solid #000; }
+    tfoot { display: table-row-group; }
+    th, td { padding: 0.6mm 0; text-align: left; vertical-align: top; }
+    th { font-weight: 400; }
+    th + th, td + td { padding-left: 0.8mm; }
+    tbody tr:first-child td { padding-top: 1.7mm; }
+    tbody tr:last-child td { padding-bottom: 1.7mm; }
+    tr { page-break-inside: avoid; }
+    .item, .number { overflow-wrap: anywhere; word-break: break-word; }
+    .number { text-align: right; }
+    .code { font-size: 7pt; word-break: break-all; }
+    .total { border-top: 0.2mm solid #000; border-bottom: 0.2mm solid #000; }
+    .total-label { text-align: center; }
+    .discounts { border-bottom: 0.2mm solid #000; }
+    .summary-row { display: flex; justify-content: space-between; }
+    .summary-row span { min-width: 0; }
+    .summary-row span + span { margin-left: 2mm; text-align: right; }
+    .payments { padding: 0.6mm 0; }
+    .payments .summary-row { max-width: 70%; }
+    .terms { border-top: 0.2mm solid #000; padding-top: 1.5mm; }
+    .terms ol { margin: 3.2mm 0 0; padding: 0; list-style-position: inside; text-align: justify; }
+    .footer { border-top: 0.2mm solid #000; margin-top: 0.8mm; padding-top: 1mm; }
   </style>
-</head><body>
-      <div class="thermal-sheet-wrapper">
-      <div style="text-align:center;margin-bottom:10px;">
-        <div style="font-weight:900;font-size:17px;letter-spacing:1.5px;text-transform:uppercase;">SHAASHOPY</div>
-        <div style="font-size:10px;margin-top:1px;">2ND FLOOR, HILITE MALL</div>
-        <div style="font-size:10px;">PH: +91 9847640052</div>
-        <div style="font-size:10px;">GSTIN: 32AFJFS9358F1ZN</div>
+</head>
+<body>
+  <main class="receipt">
+    <header class="store">
+      <h1>${escapeHtml(header.name)}</h1>
+      <div>GSTIN/UIN: ${escapeHtml(header.gstin)}</div>
+      <div>State Name: Kerala, Code: 32</div>
+    </header>
+
+    <section>
+      <h2 class="voucher-title">TERMS AND CONDITIONS</h2>
+      <div class="bill-line">
+        <span class="bill-no"><span class="field-label">Bill No.</span> ${escapeHtml(data.invoiceNo)}</span>
+        <span class="bill-time">Time: ${escapeHtml(time)}</span>
       </div>
-      <div style="border-top:1px dashed #000;border-bottom:1px dashed #000;padding:5px 0;margin-bottom:8px;">
-        <div style="display:flex;justify-content:space-between;">
-          <span>Bill No : <strong>${data.invoiceNo}</strong></span>
-          <span>Date : ${data.date}</span>
-        </div>
-        <div style="text-align:right;">Time : ${data.time}</div>
-      </div>
-      <div style="margin-bottom:6px;">
-        <div>To :</div>${customerBlock}${phoneBlock}
-      </div>
-      <table style="border-top:1px dashed #000;">
-        <colgroup>
-  <col style="width:12px"/>
-  <col style="width:55px"/>
-  <col/>
-  <col style="width:20px"/>
-  <col style="width:50px"/>
-  <col style="width:50px"/>
-</colgroup>
-<thead>
-  <tr style="border-bottom:1px dashed #000;font-size:9px;">
-    <th style="text-align:left;padding:4px 0 3px;">Sn</th>
-    <th style="text-align:left;padding:4px 0 3px;">Code</th>
-    <th style="text-align:left;padding:4px 0 3px;">Item</th>
-    <th style="text-align:center;padding:4px 0 3px;">Qty</th>
-    <th style="text-align:right;padding:4px 0 3px;">Rate</th>
-    <th style="text-align:right;padding:4px 0 3px;">Total</th>
-  </tr>
-</thead>
-        <tbody>${itemRows}</tbody>
-      </table>
-      <div style="border-top:1px dashed #000;padding-top:6px;margin-top:2px;">
-        ${couponRow}${discountRow}
-        <div style="display:flex;justify-content:space-between;font-weight:900;font-size:14px;border-top:1px solid #000;margin-top:4px;padding-top:4px;">
-          <span>Grand Total:</span>
-          <span>${data.grandTotal.toLocaleString("en-IN")}</span>
-        </div>
-        ${buildPaymentHtml(data.payments, data.change)}
-      </div>
-      <div style="border-top:1px dashed #000;margin-top:8px;padding-top:6px;text-align:center;font-size:10px;">
-        <div>SALESMAN :&nbsp;</div>
-        <div style="margin-top:2px;">Insta ID :&nbsp;<span style="font-weight:700;">shaashopy.hilitemall</span></div>
-      </div>
-      <div style="border-top:1px solid #000;border-bottom:1px solid #000;margin-top:10px;padding:8px 0;">
-        <div style="font-weight:700;font-size:11px;margin-bottom:6px;text-decoration:underline;text-align:center;">TERMS AND CONDITIONS</div>
-        <div style="font-size:10px;margin-bottom:2px;">* No Cash Refund</div>
-        <div style="font-size:10px;margin-bottom:2px;">* NO credit note will be issued</div>
-        <div style="font-size:10px;margin-bottom:2px;">* NO Guarantee is provided for fancy items</div>
-        <div style="font-size:10px;margin-bottom:2px;">* Exchange Within 3 Days (Only on Same Brand)</div>
-        <div style="font-size:10px;margin-bottom:2px;">* Only dry wash recommend for this material</div>
-        <div style="font-size:10px;margin-bottom:2px;">* We are under composition taxpayer, We are not collecting tax from customer</div>
-      </div>
-      <div style="text-align:center;margin-top:10px;font-weight:700;font-size:11px;letter-spacing:0.5px;">THANK YOU VISIT AGAIN ;</div>
-      </div>
-    </body></html>`;
+      <div><span class="field-label">Date:</span> ${escapeHtml(day)}</div>
+      ${customer ? `<div><span class="field-label">Buyer:</span> ${escapeHtml(customer)}</div>` : ""}
+      ${data.customerPhone ? `<div>${escapeHtml(data.customerPhone)}</div>` : ""}
+    </section>
+
+    <table>
+      <colgroup>
+        <col style="width: 5%">
+        <col style="width: 28%">
+        <col style="width: 13%">
+        <col style="width: 10%">
+        <col style="width: 20%">
+        <col style="width: 24%">
+      </colgroup>
+      <thead>
+        <tr><th>Sl</th><th>Description</th><th class="code">Code</th><th class="number">Qty</th><th class="number">Rate</th><th class="number">Amount</th></tr>
+      </thead>
+      <tbody>${itemRows}</tbody>
+      <tfoot>
+        ${discounts ? `<tr class="discounts"><td colspan="6">${discounts}</td></tr>` : ""}
+        <tr class="total">
+          <td colspan="3" class="total-label">Total</td>
+          <td class="number">${totalQty}</td>
+          <td colspan="2" class="number">₹ ${formatAmount(data.grandTotal)}</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    <section class="payments">
+      ${buildPaymentHtml(data)}
+      ${data.salesmanName ? `<div>Salesman: ${escapeHtml(data.salesmanName)}</div>` : ""}
+    </section>
+
+    <section class="terms">
+      <h2>TERMS &amp; CONDITIONS</h2>
+      <ol>
+        <li>No Cash Refund</li>
+        <li>NO credit note will be issued</li>
+        <li>NO Guarantee is provided for fancy items</li>
+        <li>Exchange Within 3 Days (Only on Same Brand)</li>
+        <li>Only dry wash recommend for this material</li>
+        <li>We are under composition taxpayer, We are not collecting tax from customer</li>
+      </ol>
+    </section>
+
+    <footer class="footer">THANK YOU FOR SHOPPING WITH US<br>VISIT AGAIN</footer>
+  </main>
+</body>
+</html>`;
 }
 
 export async function printThermalDirect(data: ThermalPrintData) {

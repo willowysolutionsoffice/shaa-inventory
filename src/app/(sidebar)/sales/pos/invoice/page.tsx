@@ -18,7 +18,7 @@ import { getSalesList, getSaleById, deleteSale } from "@/actions/sales-action";
 import { formatCurrency } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { printThermalDirect } from "@/lib/thermal-print";
+import { printThermalDirect, thermalReceiptHeader } from "@/lib/thermal-print";
 import { InvoiceEditDialog } from "@/components/sales/invoice-edit-dialog";
 import {
   AlertDialog,
@@ -144,18 +144,7 @@ const handleThermalPrint = async (sale: SaleRow) => {
     const full = result?.data?.data;
     if (!full) { toast.error("Failed to load invoice data."); return; }
 
-    const fmtDateParts = (date: string | Date | null | undefined) => {
-      if (!date) return { date: "—", time: "—" };
-      const d = date instanceof Date ? date : new Date(date);
-      if (isNaN(d.getTime())) return { date: "—", time: "—" };
-      return {
-        date: new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(d),
-        time: new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(d),
-      };
-    };
-
     const saleDate = (full as any).salesDate ?? (full as any).salesdate;
-    const { date, time } = fmtDateParts(saleDate);
     const payments = (full.payments ?? []).map((p: any) => ({
       method: (p.paymentMethod ?? "cash").toLowerCase(),
       amount: Number(p.amount ?? 0),
@@ -175,8 +164,8 @@ const handleThermalPrint = async (sale: SaleRow) => {
 
     await printThermalDirect({
       invoiceNo:      full.invoiceNo ?? "—",
-      date,
-      time,
+      date:           saleDate,
+      header:         thermalReceiptHeader(full.branch?.name ?? sale.branch?.name ?? ""),
       customerName:   full.customer?.name ?? "Walk-in",
       customerPhone:  full.customer?.phone ?? "",
       items,
