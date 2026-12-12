@@ -69,20 +69,6 @@ export default function BarcodeSettingsPage() {
   const [draft, setDraft] = useState<any>(empty());
   const [setAsDefault, setSetAsDefault] = useState(false);
 
-  // When continuousFeed is toggled, adjust dependent fields
-  useEffect(() => {
-    if (draft.continuousFeed) {
-      // Sheet-specific fields are irrelevant for continuous rolls
-      setDraft((prev: any) => ({
-        ...prev,
-        paperHeightIn: 0,
-        rowGapIn: 0,
-        columnGapIn: 0,
-        // stickersPerSheet must stay >= 1 (backend validation)
-        stickersPerSheet: Math.max(1, Number(prev.stickersPerSheet) || 1),
-      }));
-    }
-  }, [draft.continuousFeed]);
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
@@ -181,10 +167,6 @@ export default function BarcodeSettingsPage() {
           id={key}
           type={type}
           value={draft[key] ?? ""}
-          disabled={
-            draft.continuousFeed &&
-            (key === "rowGapIn" || key === "columnGapIn")
-          }
           onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
         />
       </div>

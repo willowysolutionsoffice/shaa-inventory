@@ -147,18 +147,6 @@ export function ProductQrPrint({
       return;
     }
 
-    const printWindow = window.open("", "_blank");
-
-    if (!printWindow) {
-      toast.error("Failed to open print window. Please allow popups.");
-      return;
-    }
-
-    const safeSku = escapeHtml(sku);
-    const safeDisplaySku = escapeHtml(displaySku);
-    const safeProductName = escapeHtml(productName);
-    const safePrice = escapeHtml(String(formattedPrice));
-
     const configuredStickerWidthMm = Number(setting.stickerWidthIn) * MM_PER_INCH;
     const stickerHeightMm = Number(setting.stickerHeightIn) * MM_PER_INCH;
     const topMarginMm = Number(setting.topMarginIn) * MM_PER_INCH;
@@ -173,10 +161,43 @@ export function ProductQrPrint({
         )
       : configuredStickerWidthMm;
     const perSheet = Math.max(1, Number(setting.stickersPerSheet) || 1);
+    const rollPageHeightMm = stickerHeightMm + rowGapMm;
     const pageSize = setting.continuousFeed
-      ? `${paperWidthMm}mm auto`
+      ? `${paperWidthMm}mm ${rollPageHeightMm}mm`
       : `${paperWidthMm}mm ${paperHeightMm}mm`;
 
+    if (setting.continuousFeed) {
+      const rowWidthMm =
+        leftMarginMm + columns * stickerWidthMm + (columns - 1) * colGapMm;
+      if (
+        stickerWidthMm <= 0 ||
+        stickerHeightMm <= 0 ||
+        rowWidthMm - paperWidthMm > 0.000001
+      ) {
+        toast.error(
+          "The sticker dimensions must be positive, and both the sticker row and left margin must fit within the roll width.",
+        );
+        return;
+      }
+
+      if (topMarginMm > rowGapMm) {
+        toast.error(
+          "The top margin must fit within the row gap. Check Barcode & Printing settings.",
+        );
+        return;
+      }
+    }
+
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      toast.error("Failed to open print window. Please allow popups.");
+      return;
+    }
+
+    const safeSku = escapeHtml(sku);
+    const safeDisplaySku = escapeHtml(displaySku);
+    const safeProductName = escapeHtml(productName);
+    const safePrice = escapeHtml(String(formattedPrice));
     const labels: string[] = [];
 
     for (let i = 0; i < printQty; i++) {
@@ -198,18 +219,15 @@ export function ProductQrPrint({
       `);
     }
 
-    let bodyHtml: string;
-    if (setting.continuousFeed) {
-      bodyHtml = `<div class="sheet continuous">${labels.join("")}</div>`;
-    } else {
-      const pages: string[] = [];
-      const sheetClass = isA4Sheet ? "sheet a4" : "sheet";
-      for (let i = 0; i < labels.length; i += perSheet) {
-        pages.push(
-          `<div class="${sheetClass}">${labels.slice(i, i + perSheet).join("")}</div>`,
-        );
-      }
-      bodyHtml = pages.join("");
+    const pages: string[] = [];
+    const labelsPerPage = setting.continuousFeed ? columns : perSheet;
+    const sheetClass = setting.continuousFeed
+      ? "sheet roll"
+      : isA4Sheet ? "sheet a4" : "sheet";
+    for (let i = 0; i < labels.length; i += labelsPerPage) {
+      pages.push(
+        `<div class="${sheetClass}">${labels.slice(i, i + labelsPerPage).join("")}</div>`,
+      );
     }
 
     printWindow.document.write(`
@@ -222,7 +240,7 @@ export function ProductQrPrint({
           <style>
             @page {
               size: ${pageSize};
-              margin: ${topMarginMm}mm ${leftMarginMm}mm;
+              margin: ${setting.continuousFeed ? "0" : `${topMarginMm}mm ${leftMarginMm}mm`};
             }
 
             * {
@@ -243,7 +261,7 @@ export function ProductQrPrint({
 
             body {
               display: block;
-              overflow: hidden;
+              overflow: ${setting.continuousFeed ? "visible" : "hidden"};
             }
 
             .sheet {
@@ -262,8 +280,13 @@ export function ProductQrPrint({
               grid-column: 2;
             }
 
-            .sheet:last-child,
-            .sheet.continuous {
+            .sheet.roll {
+              padding-top: ${topMarginMm}mm;
+              padding-left: ${leftMarginMm}mm;
+              break-inside: avoid;
+            }
+
+            .sheet:last-child {
               break-after: auto;
             }
 
@@ -381,7 +404,7 @@ export function ProductQrPrint({
         </head>
 
         <body>
-          ${bodyHtml}
+          ${pages.join("")}
 
           <script>
             window.onload = function () {
