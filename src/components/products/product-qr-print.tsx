@@ -44,6 +44,8 @@ type BarcodeStickerSetting = {
   stickersPerSheet: number;
 };
 
+const MM_PER_INCH = 25.4;
+
 const FALLBACK_SETTING: BarcodeStickerSetting = {
   id: "fallback",
   name: "Fallback",
@@ -76,6 +78,14 @@ export function ProductQrPrint({
   const [selectedId, setSelectedId] = useState<string>(FALLBACK_SETTING.id);
   const [setting, setSetting] = useState<BarcodeStickerSetting>(FALLBACK_SETTING);
   const svgRef = useRef<SVGSVGElement>(null);
+
+  const paperWidthMm = Number(setting.paperWidthIn) * MM_PER_INCH;
+  const paperHeightMm = Number(setting.paperHeightIn) * MM_PER_INCH;
+  const isA4Sheet =
+    !setting.continuousFeed &&
+    Math.abs(paperWidthMm - 210) <= 1 &&
+    Math.abs(paperHeightMm - 297) <= 1;
+  const columns = isA4Sheet ? 6 : setting.columns;
 
   const formattedPrice =
     price == null ? "—" : typeof price === "number" ? price.toFixed(2) : price;
@@ -149,16 +159,19 @@ export function ProductQrPrint({
     const safeProductName = escapeHtml(productName);
     const safePrice = escapeHtml(String(formattedPrice));
 
-    const MM = 25.4;
-    // Fully setting-driven: page/label geometry comes only from the setting
-    const stickerWidthMm = Number(setting.stickerWidthIn) * MM;
-    const stickerHeightMm = Number(setting.stickerHeightIn) * MM;
-    const paperWidthMm = Number(setting.paperWidthIn) * MM;
-    const paperHeightMm = Number(setting.paperHeightIn) * MM;
-    const topMarginMm = Number(setting.topMarginIn) * MM;
-    const leftMarginMm = Number(setting.leftMarginIn) * MM;
-    const rowGapMm = Number(setting.rowGapIn) * MM;
-    const colGapMm = Number(setting.columnGapIn) * MM;
+    const configuredStickerWidthMm = Number(setting.stickerWidthIn) * MM_PER_INCH;
+    const stickerHeightMm = Number(setting.stickerHeightIn) * MM_PER_INCH;
+    const topMarginMm = Number(setting.topMarginIn) * MM_PER_INCH;
+    const leftMarginMm = Number(setting.leftMarginIn) * MM_PER_INCH;
+    const rowGapMm = Number(setting.rowGapIn) * MM_PER_INCH;
+    const colGapMm = Number(setting.columnGapIn) * MM_PER_INCH;
+    const printableWidthMm = paperWidthMm - 2 * leftMarginMm;
+    const stickerWidthMm = isA4Sheet
+      ? Math.min(
+          configuredStickerWidthMm,
+          (printableWidthMm - (columns - 1) * colGapMm) / columns,
+        )
+      : configuredStickerWidthMm;
     const perSheet = Math.max(1, Number(setting.stickersPerSheet) || 1);
     const pageSize = setting.continuousFeed
       ? `${paperWidthMm}mm auto`
@@ -190,9 +203,10 @@ export function ProductQrPrint({
       bodyHtml = `<div class="sheet continuous">${labels.join("")}</div>`;
     } else {
       const pages: string[] = [];
+      const sheetClass = isA4Sheet ? "sheet a4" : "sheet";
       for (let i = 0; i < labels.length; i += perSheet) {
         pages.push(
-          `<div class="sheet">${labels.slice(i, i + perSheet).join("")}</div>`,
+          `<div class="${sheetClass}">${labels.slice(i, i + perSheet).join("")}</div>`,
         );
       }
       bodyHtml = pages.join("");
@@ -221,7 +235,7 @@ export function ProductQrPrint({
 
             html,
             body {
-              width: ${paperWidthMm}mm;
+              width: ${isA4Sheet ? printableWidthMm : paperWidthMm}mm;
               background: #ffffff;
               margin: 0;
               padding: 0;
@@ -234,10 +248,18 @@ export function ProductQrPrint({
 
             .sheet {
               display: grid;
-              grid-template-columns: repeat(${setting.columns}, ${stickerWidthMm}mm);
+              grid-template-columns: repeat(${columns}, ${stickerWidthMm}mm);
               grid-auto-rows: ${stickerHeightMm}mm;
               gap: ${rowGapMm}mm ${colGapMm}mm;
               break-after: page;
+            }
+
+            .sheet.a4 > .label:nth-child(odd) {
+              grid-column: 1;
+            }
+
+            .sheet.a4 > .label:nth-child(even) {
+              grid-column: 2;
             }
 
             .sheet:last-child,
@@ -314,6 +336,10 @@ export function ProductQrPrint({
               width: 28mm;
               height: ${setting.barcodeHeightMm}mm;
               flex-shrink: 0;
+            }
+
+            .sheet.a4 svg.barcode {
+              max-width: calc(100% - 3.5mm);
             }
 
             .fabstory-vertical {
@@ -393,7 +419,7 @@ export function ProductQrPrint({
         </CardTitle>
 
         <CardDescription className="text-xs">
-          {setting.name} · {setting.columns} columns · {setting.labelWidthMm} ×{" "}
+          {setting.name} · {columns} columns{isA4Sheet && " (first 2 used)"} · {setting.labelWidthMm} ×{" "}
           {setting.labelHeightMm}mm ·{" "}
           {setting.continuousFeed ? "Continuous roll" : "Sheet"}
         </CardDescription>
