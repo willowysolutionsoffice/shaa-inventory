@@ -45,6 +45,7 @@ type BarcodeStickerSetting = {
 };
 
 const MM_PER_INCH = 25.4;
+const LABEL_GAP_PX = 0.5;
 
 const FALLBACK_SETTING: BarcodeStickerSetting = {
   id: "fallback",
@@ -341,7 +342,7 @@ export function ProductQrPrint({
               overflow: hidden;
               white-space: nowrap;
               text-overflow: ellipsis;
-              margin-top: 0.5px;
+              margin-top: ${LABEL_GAP_PX}px;
             }
 
             .barcode-row {
@@ -350,13 +351,13 @@ export function ProductQrPrint({
               align-items: center;
               justify-content: center;
               width: 100%;
-              margin-top: 0.5px;
-              margin-bottom: 1.5px;
+              margin-top: ${LABEL_GAP_PX}px;
+              margin-bottom: ${LABEL_GAP_PX}px;
             }
 
             svg.barcode {
               display: block;
-              width: 28mm;
+              width: 26mm;
               height: ${setting.barcodeHeightMm}mm;
               flex-shrink: 0;
             }
@@ -398,7 +399,7 @@ export function ProductQrPrint({
               line-height: 1;
               width: 100%;
               letter-spacing: 0.2px;
-              margin-top: 1.5px;
+              margin-top: ${LABEL_GAP_PX}px;
             }
           </style>
         </head>
@@ -518,7 +519,7 @@ export function ProductQrPrint({
                   overflow: "hidden",
                   whiteSpace: "nowrap",
                   textOverflow: "ellipsis",
-                  marginTop: 1,
+                  marginTop: LABEL_GAP_PX,
                 }}
               >
                 {productName}
@@ -531,14 +532,14 @@ export function ProductQrPrint({
                   alignItems: "center",
                   justifyContent: "center",
                   width: "100%",
-                  marginTop: 4,
-                  marginBottom: 4,
+                  marginTop: LABEL_GAP_PX,
+                  marginBottom: LABEL_GAP_PX,
                 }}
               >
                 <svg
                   ref={svgRef}
                   style={{
-                    width: 140,
+                    width: 130,
                     height: 43,
                     display: "block",
                     flexShrink: 0,
@@ -583,7 +584,7 @@ export function ProductQrPrint({
                   width: "100%",
                   textAlign: "center",
                   letterSpacing: 0.2,
-                  marginTop: 4,
+                  marginTop: LABEL_GAP_PX,
                 }}
               >
                 {displaySku}
