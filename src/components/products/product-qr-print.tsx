@@ -45,7 +45,7 @@ type BarcodeStickerSetting = {
 };
 
 const MM_PER_INCH = 25.4;
-const LABEL_GAP_PX = 0.5;
+const LABEL_GAP_PX = 0;
 
 const FALLBACK_SETTING: BarcodeStickerSetting = {
   id: "fallback",
@@ -333,7 +333,7 @@ export function ProductQrPrint({
 
             .product-name {
               font-family: Arial, Helvetica, sans-serif;
-              font-size: 5.6pt;
+              font-size: 4.6pt;
               font-weight: 900;
               color: #000000;
               text-align: center;
@@ -510,7 +510,7 @@ export function ProductQrPrint({
 
               <span
                 style={{
-                  fontSize: 9,
+                  fontSize: 7,
                   fontWeight: 900,
                   color: "#000",
                   lineHeight: 1,
