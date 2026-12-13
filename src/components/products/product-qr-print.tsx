@@ -341,7 +341,7 @@ export function ProductQrPrint({
               overflow: hidden;
               white-space: nowrap;
               text-overflow: ellipsis;
-              margin-top: 0.2mm;
+              margin-top: 0.5px;
             }
 
             .barcode-row {
@@ -350,8 +350,8 @@ export function ProductQrPrint({
               align-items: center;
               justify-content: center;
               width: 100%;
-              margin-top: 0.7mm;
-              margin-bottom: 0.7mm;
+              margin-top: 1.5px;
+              margin-bottom: 1.5px;
             }
 
             svg.barcode {
@@ -398,7 +398,7 @@ export function ProductQrPrint({
               line-height: 1;
               width: 100%;
               letter-spacing: 0.2px;
-              margin-top: 0.7mm;
+              margin-top: 1.5px;
             }
           </style>
         </head>
