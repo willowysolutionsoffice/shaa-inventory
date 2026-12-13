@@ -45,7 +45,6 @@ type BarcodeStickerSetting = {
 };
 
 const MM_PER_INCH = 25.4;
-const SIDE_TEXT_WIDTH_PX = 10;
 
 const FALLBACK_SETTING: BarcodeStickerSetting = {
   id: "fallback",
@@ -311,6 +310,13 @@ export function ProductQrPrint({
               align-items: center;
               justify-content: center;
               overflow: hidden;
+
+              /*
+                Main alignment fix:
+                Increase to 1.8mm or 2mm if still left.
+                Reduce to 1mm if it becomes too right.
+              */
+              transform: translateX(1.5mm);
             }
 
             .brand-top {
@@ -356,7 +362,7 @@ export function ProductQrPrint({
             }
 
             .sheet.a4 svg.barcode {
-              max-width: calc(100% - ${SIDE_TEXT_WIDTH_PX}px);
+              max-width: calc(100% - 3.5mm);
             }
 
             .fabstory-vertical {
@@ -368,7 +374,7 @@ export function ProductQrPrint({
               white-space: nowrap;
               line-height: 1;
               flex-shrink: 0;
-              width: ${SIDE_TEXT_WIDTH_PX}px;
+              width: 3.5mm;
               letter-spacing: 0.2px;
               text-align: center;
             }
@@ -484,6 +490,7 @@ export function ProductQrPrint({
                 alignItems: "center",
                 justifyContent: "center",
                 overflow: "hidden",
+                transform: "translateX(7px)",
               }}
             >
               {setting.showBrand && <span
@@ -545,8 +552,7 @@ export function ProductQrPrint({
                     color: "#000",
                     writingMode: "vertical-rl",
                     whiteSpace: "nowrap",
-                    lineHeight: 1,
-                    width: SIDE_TEXT_WIDTH_PX,
+                    width: 14,
                     flexShrink: 0,
                     textAlign: "center",
                   }}
