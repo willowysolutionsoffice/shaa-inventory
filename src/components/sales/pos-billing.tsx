@@ -123,6 +123,9 @@ interface POSSalesman {
 
 const WALK_IN_SENTINEL = "__walk_in__";
 const NO_SALESMAN_SENTINEL = "__no_salesman__";
+const BARCODE_CHARACTER_INTERVAL_MS = 40;
+const BARCODE_SCAN_SETTLE_MS = 120;
+const BARCODE_MIN_BURST_LENGTH = 3;
 
 const DEFAULT_SINGLE_PAYMENT: PaymentEntry[] = [{ method: "cash", amount: "" }];
 const DEFAULT_SPLIT_PAYMENTS: PaymentEntry[] = [
@@ -374,6 +377,19 @@ export default function PosBillingPage({
   >([]);
   const [barcodeNotFound, setBarcodeNotFound] = useState(false);
   const [barcodeInput, setBarcodeInput] = useState("");
+  const barcodeScanRef = useRef<{
+    lastInputAt: number;
+    burstLength: number;
+    timer?: ReturnType<typeof setTimeout>;
+  }>({ lastInputAt: -Infinity, burstLength: 0 });
+
+  const resetBarcodeScan = useCallback(() => {
+    clearTimeout(barcodeScanRef.current.timer);
+    barcodeScanRef.current = { lastInputAt: -Infinity, burstLength: 0 };
+  }, []);
+
+  useEffect(() => resetBarcodeScan, [resetBarcodeScan]);
+
   const [selectedCustomer, setSelectedCustomer] = useState(WALK_IN_SENTINEL);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [couponDiscountPercent, setCouponDiscountPercent] = useState(0);
@@ -771,8 +787,36 @@ export default function PosBillingPage({
   };
 
   // ── Barcode ────────────────────────────────────────────────────────────────
-  const handleBarcodeSubmit = (e: React.FormEvent) => {
+  const handleBarcodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const value = input.value;
+    setBarcodeInput(value);
+    setBarcodeNotFound(false);
+
+    const scan = barcodeScanRef.current;
+    clearTimeout(scan.timer);
+    const now = performance.now();
+    const appendedCharacter =
+      value.length === barcodeInput.length + 1 && value.startsWith(barcodeInput);
+    scan.burstLength =
+      appendedCharacter && now - scan.lastInputAt <= BARCODE_CHARACTER_INTERVAL_MS
+        ? scan.burstLength + 1
+        : 1;
+    scan.lastInputAt = now;
+
+    // Keyboard scanners without an Enter suffix finish with a short pause.
+    if (scan.burstLength >= BARCODE_MIN_BURST_LENGTH) {
+      scan.timer = setTimeout(() => {
+        if (document.activeElement === input && input.value === value) {
+          input.form?.requestSubmit();
+        }
+      }, BARCODE_SCAN_SETTLE_MS);
+    }
+  };
+
+  const handleBarcodeSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    resetBarcodeScan();
     const isShift = (e.nativeEvent as KeyboardEvent)?.shiftKey;
     const q = barcodeInput.trim().toLowerCase();
 
@@ -792,12 +836,12 @@ export default function PosBillingPage({
       );
     if (found) {
       addToCart(found);
-      setBarcodeInput("");
       setBarcodeNotFound(false);
     } else {
       setBarcodeNotFound(true);
       toast.error(`No product found for "${barcodeInput.trim()}"`);
     }
+    setBarcodeInput("");
     focusBarcodeInput();
   };
 
@@ -1344,12 +1388,10 @@ export default function PosBillingPage({
             <Input
               ref={barcodeInputRef}
               autoFocus
-              placeholder="Scan / type SKU and hit Enter…"
+              placeholder="Scan a barcode or type a SKU…"
               value={barcodeInput}
-              onChange={(e) => {
-                setBarcodeInput(e.target.value);
-                setBarcodeNotFound(false);
-              }}
+              onChange={handleBarcodeChange}
+              onBlur={resetBarcodeScan}
               className={`h-9 text-xs sm:text-sm bg-card shadow-xs ${
                 barcodeNotFound
                   ? "border-red-300 focus-visible:ring-red-400"
