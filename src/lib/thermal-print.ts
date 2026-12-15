@@ -5,6 +5,8 @@ import { toast } from "sonner";
 
 export const THERMAL_ROLL_WIDTH_MM = 80;
 const RECEIPT_WIDTH_MM = 70;
+const CSS_PIXELS_PER_MM = 96 / 25.4;
+const RECEIPT_FEED_ALLOWANCE_MM = 3;
 
 export const CHEMMAD_RECEIPT_HEADER = {
   name: "SHAASHOPY CHEMMAD",
@@ -121,10 +123,25 @@ async function setupQZSecurity() {
   });
 }
 
-/**
- * Fallback browser printing via a temporary hidden iframe.
- * Preserves 80mm roll width styling and prints automatically.
- */
+function writeReceiptForBrowserPrint(doc: Document, invoiceHtml: string) {
+  doc.open();
+  doc.write(invoiceHtml);
+  doc.close();
+
+  const receiptHeight = doc.querySelector(".receipt")?.getBoundingClientRect().height;
+  if (!receiptHeight) return;
+
+  // Keep the page in portrait and allow for rounding at the bottom of the receipt.
+  const pageHeightMm = Math.max(
+    THERMAL_ROLL_WIDTH_MM,
+    Math.ceil(receiptHeight / CSS_PIXELS_PER_MM),
+  ) + RECEIPT_FEED_ALLOWANCE_MM;
+  const pageStyle = doc.createElement("style");
+  pageStyle.textContent = `@page { size: ${THERMAL_ROLL_WIDTH_MM}mm ${pageHeightMm}mm; margin: 0; }`;
+  doc.head.appendChild(pageStyle);
+}
+
+/** Print on an 80 mm roll using a page length based on the rendered receipt. */
 export function printHtmlViaBrowser(invoiceHtml: string) {
   try {
     const iframe = document.createElement("iframe");
@@ -141,9 +158,7 @@ export function printHtmlViaBrowser(invoiceHtml: string) {
     if (!doc) {
       const win = window.open("", "_blank", "width=420,height=600");
       if (win) {
-        win.document.open();
-        win.document.write(invoiceHtml);
-        win.document.close();
+        writeReceiptForBrowserPrint(win.document, invoiceHtml);
         win.focus();
         setTimeout(() => {
           win.print();
@@ -153,9 +168,7 @@ export function printHtmlViaBrowser(invoiceHtml: string) {
       return;
     }
 
-    doc.open();
-    doc.write(invoiceHtml);
-    doc.close();
+    writeReceiptForBrowserPrint(doc, invoiceHtml);
 
     setTimeout(() => {
       try {
