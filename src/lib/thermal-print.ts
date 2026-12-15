@@ -198,6 +198,7 @@ export async function printHtmlWithQZ(
       margins: 0,
       units: "mm",
       size: { width: THERMAL_ROLL_WIDTH_MM },
+      orientation: "portrait",
       scaleContent: false,
       rasterize: false,
     });
@@ -256,7 +257,7 @@ export function buildThermalReceiptHtml(data: ThermalPrintData): string {
   <meta charset="utf-8">
   <title>Receipt - ${escapeHtml(data.invoiceNo)}</title>
   <style>
-    @page { size: auto; margin: 0; }
+    @page { size: portrait; margin: 0; }
     * { box-sizing: border-box; }
     body {
       margin: 0;
