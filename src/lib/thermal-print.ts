@@ -2,6 +2,7 @@
 
 import qz from "qz-tray";
 import { toast } from "sonner";
+import { api } from "@/lib/api";
 
 export const THERMAL_ROLL_WIDTH_MM = 80;
 const RECEIPT_WIDTH_MM = 70;
@@ -83,43 +84,40 @@ function receiptDate(value: ThermalPrintData["date"]) {
   };
 }
 
-async function setupQZSecurity() {
+const pendingQzSignatures = new Map<string, { signature: string; count: number }>();
+
+function setupQZSecurity() {
   qz.security.setCertificatePromise(async () => {
-    const res = await fetch("/qz/digital-certificate.txt");
+    const res = await fetch("/api/backend/qz/certificate", { cache: "no-store" });
 
     if (!res.ok) {
       throw new Error("QZ certificate not found");
     }
 
     return await res.text();
-  });
+  }, { rejectOnFailure: true });
 
   qz.security.setSignatureAlgorithm("SHA512");
 
-  qz.security.setSignaturePromise((toSign) => {
-    return async (resolve, reject) => {
-      try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-        if (!apiUrl) {
-          throw new Error("NEXT_PUBLIC_API_URL is not configured");
-        }
+  // QZ normally sends only a digest to the signing callback. Let the backend
+  // authorize the complete request, and return its digest and signature.
+  qz.api.setSha256Type(async (request: string) => {
+    const { digest, signature } = await api.post<{ digest: string; signature: string }>("/qz/sign", {
+      request,
+    });
+    if (!/^[0-9a-f]{64}$/.test(digest) || !signature) {
+      throw new Error("QZ signature is missing or invalid");
+    }
+    const pending = pendingQzSignatures.get(digest);
+    pendingQzSignatures.set(digest, { signature, count: (pending?.count ?? 0) + 1 });
+    return digest;
+  });
 
-        const res = await fetch(`${apiUrl}/qz/sign`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ request: toSign }),
-        });
-
-        if (!res.ok) {
-          throw new Error("QZ signature failed");
-        }
-
-        const data = await res.json();
-        resolve(data.signature);
-      } catch (err) {
-        reject(err);
-      }
-    };
+  qz.security.setSignaturePromise(async (digest: string) => {
+    const pending = pendingQzSignatures.get(digest);
+    if (!pending) throw new Error("QZ signature is missing");
+    if (--pending.count === 0) pendingQzSignatures.delete(digest);
+    return pending.signature;
   });
 }
 
@@ -195,7 +193,7 @@ export async function printHtmlWithQZ(
   fallbackToBrowser = true
 ) {
   try {
-    await setupQZSecurity();
+    setupQZSecurity();
 
     if (!qz.websocket.isActive()) {
       await qz.websocket.connect({ retries: 1, delay: 0.5 });
