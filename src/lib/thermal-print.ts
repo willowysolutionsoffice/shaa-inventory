@@ -9,6 +9,19 @@ const RECEIPT_WIDTH_MM = 70;
 const CSS_PIXELS_PER_MM = 96 / 25.4;
 const RECEIPT_FEED_ALLOWANCE_MM = 3;
 
+export const POS_RECEIPT_TERMS = [
+  "No returns. Exchange only within 7 days of purchase.",
+  "Only one exchange is allowed per invoice.",
+  "Exchange is allowed only for unused items in original condition.",
+  "Exchange is allowed only for the same brand.",
+  "The original invoice is required for exchange.",
+  "No cash refunds.",
+  "No credit note or store credit.",
+  "No warranty on fancy/fashion items unless provided by the manufacturer.",
+  "Dry cleaning is recommended. The store is not responsible for damage caused by improper washing or handling.",
+  "GST is not charged separately as we are registered under the GST Composition Scheme.",
+];
+
 export const CHEMMAD_RECEIPT_HEADER = {
   name: "SHAASHOPY CHEMMAD",
   gstin: "32AFJFS9358F2ZM",
@@ -366,12 +379,7 @@ export function buildThermalReceiptHtml(data: ThermalPrintData): string {
     <section class="terms">
       <h2>TERMS &amp; CONDITIONS</h2>
       <ol>
-        <li>No Cash Refund</li>
-        <li>NO credit note will be issued</li>
-        <li>NO Guarantee is provided for fancy items</li>
-        <li>Exchange Within 3 Days (Only on Same Brand)</li>
-        <li>Only dry wash recommend for this material</li>
-        <li>We are under composition taxpayer, We are not collecting tax from customer</li>
+        ${POS_RECEIPT_TERMS.map((term) => `<li>${escapeHtml(term)}</li>`).join("\n        ")}
       </ol>
     </section>
 

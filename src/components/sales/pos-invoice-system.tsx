@@ -9,7 +9,14 @@ import {
   CreditCard, Wallet, IndianRupee, AlertTriangle, FileText, Pencil,
 } from "lucide-react";
 import { toast } from "sonner";
-import { buildThermalReceiptHtml, printHtmlViaBrowser, printHtmlWithQZ, thermalReceiptHeader, THERMAL_ROLL_WIDTH_MM } from "@/lib/thermal-print";
+import {
+  buildThermalReceiptHtml,
+  POS_RECEIPT_TERMS,
+  printHtmlViaBrowser,
+  printHtmlWithQZ,
+  thermalReceiptHeader,
+  THERMAL_ROLL_WIDTH_MM,
+} from "@/lib/thermal-print";
 import { posRefund } from "@/actions/sales-return-action";
 import { InvoiceEditDialog } from "./invoice-edit-dialog";
 
@@ -243,16 +250,11 @@ function A4Invoice({ invoice, payments }: { invoice: POSInvoice; payments: Invoi
 
       <div style={{ marginTop: 40, paddingTop: 16, borderTop: "0.5px solid #ddd", fontSize: 11, color: "#888" }}>
         <div style={{ fontWeight: 700, marginBottom: 6, color: "#555" }}>TERMS AND CONDITIONS</div>
-        {[
-          "No Cash Refund",
-          "NO credit note will be issued",
-          "NO Guarantee is provided for fancy items",
-          "Exchange Within 3 Days (Only on Same Brand)",
-          "Only dry wash recommend for this material",
-          "We are under composition taxpayer, We are not collecting tax from customer",
-        ].map((line) => (
-          <div key={line} style={{ marginBottom: 2 }}>* {line}</div>
-        ))}
+        <ol style={{ margin: 0, paddingLeft: 16 }}>
+          {POS_RECEIPT_TERMS.map((term) => (
+            <li key={term} style={{ marginBottom: 2 }}>{term}</li>
+          ))}
+        </ol>
         <div style={{ marginTop: 10, textAlign: "center", fontWeight: 700, color: "#333" }}>THANK YOU VISIT AGAIN</div>
       </div>
     </div>
