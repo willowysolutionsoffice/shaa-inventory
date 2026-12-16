@@ -20,6 +20,11 @@ import {
 import { Printer, Barcode } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import {
+  isProductBarcode,
+  PRODUCT_BARCODE_WIDTH_MM,
+  renderProductBarcode,
+} from "@/lib/product-barcode";
 
 type BarcodeStickerSetting = {
   id: string;
@@ -63,12 +68,14 @@ const FALLBACK_SETTING: BarcodeStickerSetting = {
 
 interface ProductQrPrintProps {
   sku: string;
+  barcode?: number;
   productName: string;
   price: number | string | null | undefined;
 }
 
 export function ProductQrPrint({
   sku,
+  barcode,
   productName,
   price,
 }: ProductQrPrintProps) {
@@ -91,25 +98,13 @@ export function ProductQrPrint({
   const formattedPrice =
     price == null ? "—" : typeof price === "number" ? price.toFixed(2) : price;
 
-  const displaySku = sku?.toUpperCase().startsWith("SKU-") ? sku : `SKU-${sku}`;
+  const hasBarcode = isProductBarcode(barcode);
 
   useEffect(() => {
-    if (!sku || !svgRef.current) return;
-
-    import("jsbarcode").then((mod) => {
-      const JsBarcode = mod.default;
-
-      JsBarcode(svgRef.current, sku, {
-        format: "CODE128",
-        width: 1,
-        height: 26,
-        displayValue: false,
-        margin: 0,
-        background: "#ffffff",
-        lineColor: "#000000",
-      });
-    });
-  }, [sku]);
+    if (isProductBarcode(barcode) && svgRef.current) {
+      renderProductBarcode(svgRef.current, barcode);
+    }
+  }, [barcode]);
 
   useEffect(() => {
     api.get<BarcodeStickerSetting[]>("/api/barcode-sticker-settings")
@@ -143,6 +138,7 @@ export function ProductQrPrint({
   };
 
   const handlePrint = () => {
+    if (!isProductBarcode(barcode)) return;
     if (printQty < 1) {
       toast.warning("Please enter a valid quantity of 1 or more.");
       return;
@@ -161,6 +157,12 @@ export function ProductQrPrint({
           (printableWidthMm - (columns - 1) * colGapMm) / columns,
         )
       : configuredStickerWidthMm;
+    const labelContentWidthMm = stickerWidthMm - 3;
+    if (labelContentWidthMm < PRODUCT_BARCODE_WIDTH_MM) {
+      toast.error("This sticker is too narrow for the barcode and its white margins.");
+      return;
+    }
+    const showSideBrand = labelContentWidthMm >= PRODUCT_BARCODE_WIDTH_MM + 3.5;
     const perSheet = Math.max(1, Number(setting.stickersPerSheet) || 1);
     const rollPageHeightMm = stickerHeightMm + rowGapMm;
     const pageSize = setting.continuousFeed
@@ -189,6 +191,10 @@ export function ProductQrPrint({
       }
     }
 
+    const barcodeSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    barcodeSvg.setAttribute("class", "barcode");
+    renderProductBarcode(barcodeSvg, barcode);
+    const barcodeMarkup = barcodeSvg.outerHTML;
     const printWindow = window.open("", "_blank");
     if (!printWindow) {
       toast.error("Failed to open print window. Please allow popups.");
@@ -196,7 +202,6 @@ export function ProductQrPrint({
     }
 
     const safeSku = escapeHtml(sku);
-    const safeDisplaySku = escapeHtml(displaySku);
     const safeProductName = escapeHtml(productName);
     const safePrice = escapeHtml(String(formattedPrice));
     const labels: string[] = [];
@@ -209,12 +214,12 @@ export function ProductQrPrint({
             <div class="product-name">${safeProductName}</div>
 
             <div class="barcode-row">
-              <svg class="barcode" id="bc-${i}"></svg>
-              <div class="fabstory-vertical">FABSTORY</div>
+              ${barcodeMarkup}
+              ${showSideBrand ? '<div class="fabstory-vertical">FABSTORY</div>' : ''}
             </div>
 
             ${setting.showPrice ? `<div class="price">&#x20B9; : ${safePrice}</div>` : ''}
-            ${setting.showSku ? `<div class="sku-bottom">${safeDisplaySku}</div>` : ''}
+            ${setting.showSku ? `<div class="sku-bottom">${safeSku}</div>` : ''}
           </div>
         </div>
       `);
@@ -235,8 +240,6 @@ export function ProductQrPrint({
       <html>
         <head>
           <title>Print Labels - ${safeSku}</title>
-
-          <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"><\/script>
 
           <style>
             @page {
@@ -357,13 +360,9 @@ export function ProductQrPrint({
 
             svg.barcode {
               display: block;
-              width: 26mm;
+              width: ${PRODUCT_BARCODE_WIDTH_MM}mm;
               height: ${setting.barcodeHeightMm}mm;
               flex-shrink: 0;
-            }
-
-            .sheet.a4 svg.barcode {
-              max-width: calc(100% - 3.5mm);
             }
 
             .fabstory-vertical {
@@ -409,18 +408,6 @@ export function ProductQrPrint({
 
           <script>
             window.onload = function () {
-              document.querySelectorAll("svg.barcode").forEach(function (el) {
-                JsBarcode(el, ${JSON.stringify(sku)}, {
-                  format: "CODE128",
-                  width: 1,
-                  height: 26,
-                  displayValue: false,
-                  margin: 0,
-                  background: "#ffffff",
-                  lineColor: "#000000",
-                });
-              });
-
               setTimeout(function () {
                 window.print();
                 window.close();
@@ -536,7 +523,7 @@ export function ProductQrPrint({
                   marginBottom: LABEL_GAP_PX,
                 }}
               >
-                <svg
+                {hasBarcode && <svg
                   ref={svgRef}
                   style={{
                     width: 130,
@@ -544,7 +531,7 @@ export function ProductQrPrint({
                     display: "block",
                     flexShrink: 0,
                   }}
-                />
+                />}
 
                 <div
                   style={{
@@ -587,7 +574,7 @@ export function ProductQrPrint({
                   marginTop: LABEL_GAP_PX,
                 }}
               >
-                {displaySku}
+                {sku}
               </span>}
             </div>
           </div>
@@ -610,12 +597,16 @@ export function ProductQrPrint({
 
             <Button
               onClick={handlePrint}
+              disabled={!hasBarcode}
               className="flex-1 bg-purple-600 hover:bg-purple-700 text-white font-bold h-9 gap-1"
             >
               <Printer className="h-4 w-4" />
               Print {printQty > 1 ? `${printQty} Labels` : "Label"}
             </Button>
           </div>
+          {!hasBarcode && <p className="text-xs text-muted-foreground">
+            This product’s numeric barcode is not available yet.
+          </p>}
         </div>
       </CardContent>
     </Card>

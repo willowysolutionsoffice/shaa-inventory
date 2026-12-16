@@ -5,6 +5,7 @@ export interface Product {
   product_name:  string;
   productName:   string;
   sku:           string;
+  barcode?:      number;
   hsl:           string | null;
   brandId:       string;
   subBrandId:    string | null;

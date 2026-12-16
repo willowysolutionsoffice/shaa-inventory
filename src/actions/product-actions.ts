@@ -147,11 +147,13 @@ export const getProductDropdown = async (params?: {
   branchId?:   string;
   brandId?:    string;
   subBrandId?: string;
+  scope?:      'pos';
 }) => {
   try {
     const searchParams = new URLSearchParams();
     if (params?.branchId)   searchParams.set('branchId', params.branchId);
     if (params?.query)      searchParams.set('search', params.query);
+    if (params?.scope)      searchParams.set('scope', params.scope);
     // FIX: forward brand / sub-brand filters, same query params getProductList already uses
     if (params?.brandId)    searchParams.set('brandId', params.brandId);
     if (params?.subBrandId) searchParams.set('subBrandId', params.subBrandId);

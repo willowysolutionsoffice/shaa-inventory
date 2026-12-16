@@ -72,6 +72,7 @@ interface POSProduct {
   id: string;
   name: string;
   sku: string;
+  barcode?: number;
   price: number;
   purchasePrice: number;
   stock: number;
@@ -302,7 +303,7 @@ export default function PosBillingPage({
       try {
         const [, prodRes, brandRes] = await Promise.all([
           fetchCustomers(),
-          getProductDropdown({ query: "" }),
+          getProductDropdown({ scope: "pos" }),
           getBrandListForDropdown(),
           fetchSalesmen(),
         ]);
@@ -317,6 +318,7 @@ export default function PosBillingPage({
             id: p.id,
             name: p.product_name ?? p.productName ?? "Unknown",
             sku: p.sku ?? "",
+            barcode: p.barcode ?? undefined,
             price: Number(p.sellingPrice ?? p.purchasePrice ?? 0),
             purchasePrice: Number(p.purchasePrice ?? 0),
             stock: Number(p.stock ?? 0),
@@ -818,9 +820,9 @@ export default function PosBillingPage({
     e.preventDefault();
     resetBarcodeScan();
     const isShift = (e.nativeEvent as KeyboardEvent)?.shiftKey;
-    const q = barcodeInput.trim().toLowerCase();
+    const code = barcodeInput.trim();
 
-    if (!q) {
+    if (!code) {
       if (isShift) {
         checkoutButtonRef.current?.focus();
       } else {
@@ -828,18 +830,20 @@ export default function PosBillingPage({
       }
       return;
     }
-    const found =
-      products.find((p) => p.sku.toLowerCase() === q) ??
-      products.find(
-        (p) =>
-          p.sku.toLowerCase().includes(q) || p.name.toLowerCase().includes(q),
-      );
+    const exact = products.find((p) => p.sku === barcodeInput) ?? products.find(
+      (p) => p.barcode?.toString() === code || p.sku === code,
+    );
+    const normalizedSku = code.toLowerCase();
+    const skuMatches = exact
+      ? []
+      : products.filter((p) => p.sku.trim().toLowerCase() === normalizedSku);
+    const found = exact ?? (skuMatches.length === 1 ? skuMatches[0] : undefined);
     if (found) {
       addToCart(found);
       setBarcodeNotFound(false);
     } else {
       setBarcodeNotFound(true);
-      toast.error(`No product found for "${barcodeInput.trim()}"`);
+      toast.error(`No unique product found for "${code}"`);
     }
     setBarcodeInput("");
     focusBarcodeInput();

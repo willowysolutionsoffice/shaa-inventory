@@ -238,6 +238,7 @@ const Page = async ({ params }: PageParamsProps) => {
 
           <ProductQrPrint
             sku={product.sku}
+            barcode={product.barcode}
             productName={product.product_name}
             price={product.sellingPrice} 
           />
