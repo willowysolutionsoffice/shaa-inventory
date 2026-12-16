@@ -5,7 +5,7 @@ const BACKEND_URL =
   process.env.BACKEND_URL ??
   process.env.API_URL ??
   process.env.NEXT_PUBLIC_API_URL ??
-  "http://localhost:4000";
+  "https://shaa-backend-gxq7.onrender.com/";
 
 type RouteContext = { params: Promise<{ path: string[] }> };
 
