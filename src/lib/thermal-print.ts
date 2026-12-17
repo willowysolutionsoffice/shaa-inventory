@@ -8,6 +8,9 @@ export const THERMAL_ROLL_WIDTH_MM = 80;
 const RECEIPT_WIDTH_MM = 70;
 const CSS_PIXELS_PER_MM = 96 / 25.4;
 const RECEIPT_FEED_ALLOWANCE_MM = 3;
+const RP82_DOTS_PER_MM = 8;
+// The billing PC exposes its Rugtek RP82 under the Windows queue name RP80.
+const RP82_RECEIPT_QUEUE = /^(?:RP80|(?:Rugtek\s+)?RP[- ]?82(?:\s+Compact(?:\s+UE)?)?)(?:\s+Printer)?(?:\s+\(Copy \d+\))?$/i;
 
 export const POS_RECEIPT_TERMS = [
   "No returns. Exchange only within 7 days of purchase.",
@@ -201,6 +204,37 @@ export function printHtmlViaBrowser(invoiceHtml: string) {
   }
 }
 
+async function printRp82Receipt(printer: string, invoiceHtml: string) {
+  const config = qz.configs.create(printer, {
+    units: "mm",
+    density: RP82_DOTS_PER_MM,
+  });
+  // Leave the bottom allowance to the feed-and-cut command instead of the raster.
+  const receiptHtml = invoiceHtml.replace(
+    "</head>",
+    "<style>.receipt { padding-bottom: 0; }</style></head>",
+  );
+  const feedDots = RECEIPT_FEED_ALLOWANCE_MM * RP82_DOTS_PER_MM;
+  const feedAndCut = `1D5642${feedDots.toString(16).padStart(2, "0")}`;
+
+  await qz.print(config, [
+    "\x1b@\x1ba\x01", // Initialize the printer and center the raster.
+    {
+      type: "raw",
+      format: "html",
+      flavor: "plain",
+      data: receiptHtml,
+      options: {
+        language: "ESCPOS",
+        imageEncoding: "gs_v_0",
+        quantization: "luma",
+        pageWidth: RECEIPT_WIDTH_MM * RP82_DOTS_PER_MM,
+      },
+    },
+    { type: "raw", format: "command", flavor: "hex", data: feedAndCut },
+  ]);
+}
+
 export async function printHtmlWithQZ(
   invoiceHtml: string,
   fallbackToBrowser = true
@@ -218,31 +252,35 @@ export async function printHtmlWithQZ(
       return;
     }
 
-    const config = qz.configs.create(printer, {
-      margins: 0,
-      units: "mm",
-      size: { width: THERMAL_ROLL_WIDTH_MM },
-      orientation: "portrait",
-      scaleContent: false,
-      rasterize: false,
-    });
+    if (printer && RP82_RECEIPT_QUEUE.test(printer.trim())) {
+      await printRp82Receipt(printer, invoiceHtml);
+    } else {
+      const config = qz.configs.create(printer, {
+        margins: 0,
+        units: "mm",
+        size: { width: THERMAL_ROLL_WIDTH_MM },
+        orientation: "portrait",
+        scaleContent: false,
+        rasterize: false,
+      });
 
-    await qz.print(config, [
-      {
-        type: "pixel",
-        format: "html",
-        flavor: "plain",
-        data: invoiceHtml,
-        options: { pageWidth: RECEIPT_WIDTH_MM },
-      },
-    ]);
+      await qz.print(config, [
+        {
+          type: "pixel",
+          format: "html",
+          flavor: "plain",
+          data: invoiceHtml,
+          options: { pageWidth: RECEIPT_WIDTH_MM },
+        },
+      ]);
+    }
 
     toast.success("Invoice sent to printer.");
   } catch (err: any) {
     console.warn("[QZ print error]", err?.message || err);
 
     if (fallbackToBrowser) {
-      toast.info("QZ Tray not detected. Opening standard print window...");
+      toast.info("Direct printing failed. Opening standard print window...");
       printHtmlViaBrowser(invoiceHtml);
       return;
     }
