@@ -126,6 +126,7 @@ const WALK_IN_SENTINEL = "__walk_in__";
 const NO_SALESMAN_SENTINEL = "__no_salesman__";
 const BARCODE_CHARACTER_INTERVAL_MS = 40;
 const BARCODE_SCAN_SETTLE_MS = 120;
+const BARCODE_SUFFIX_WINDOW_MS = 120;
 const BARCODE_MIN_BURST_LENGTH = 3;
 
 const DEFAULT_SINGLE_PAYMENT: PaymentEntry[] = [{ method: "cash", amount: "" }];
@@ -379,6 +380,7 @@ export default function PosBillingPage({
   >([]);
   const [barcodeNotFound, setBarcodeNotFound] = useState(false);
   const [barcodeInput, setBarcodeInput] = useState("");
+  const lastNumericScanAtRef = useRef(-Infinity);
   const barcodeScanRef = useRef<{
     lastInputAt: number;
     burstLength: number;
@@ -791,6 +793,7 @@ export default function PosBillingPage({
   // ── Barcode ────────────────────────────────────────────────────────────────
   const findProductByBarcode = (value: string) => {
     const code = value.trim();
+    if (!/^8\d{7}$/.test(code)) return;
     return products.find((product) => product.barcode?.toString() === code);
   };
 
@@ -836,18 +839,34 @@ export default function PosBillingPage({
     }, BARCODE_SCAN_SETTLE_MS);
   };
 
+  const completeScan = (product: POSProduct, clearSearch: boolean) => {
+    resetBarcodeScan();
+    addToCart(product);
+    if (clearSearch) setSearchTerm("");
+    setBarcodeInput("");
+    focusBarcodeInput();
+  };
+
   const handleBarcodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
     const value = input.value;
-    setBarcodeInput(value);
+    lastNumericScanAtRef.current = -Infinity;
     setBarcodeNotFound(false);
 
+    const barcodeProduct = findProductByBarcode(value);
+    if (barcodeProduct) {
+      completeScan(barcodeProduct, false);
+      lastNumericScanAtRef.current = performance.now();
+      return;
+    }
+
+    setBarcodeInput(value);
     const burst = isScannerBurst(value, barcodeInput);
     const code = value.trim().toLowerCase();
     const product = findProductByScan(value);
     // A slowly entered SKU may still be the beginning of a longer code.
     const canExtend =
-      product && !burst && !findProductByBarcode(value) && products.some((candidate) => {
+      product && !burst && products.some((candidate) => {
         const sku = candidate.sku.trim().toLowerCase();
         const barcode = candidate.barcode?.toString();
         return (sku.length > code.length && sku.startsWith(code)) ||
@@ -858,36 +877,44 @@ export default function PosBillingPage({
     }
   };
 
-  const completeSearchScan = (product: POSProduct) => {
-    resetBarcodeScan();
-    addToCart(product);
-    setSearchTerm("");
-    setBarcodeInput("");
-    focusBarcodeInput();
-  };
-
   const handleProductSearchChange = (value: string) => {
-    const burst = isScannerBurst(value, searchTerm);
-    setSearchTerm(value);
+    lastNumericScanAtRef.current = -Infinity;
     setBarcodeNotFound(false);
 
+    const barcodeProduct = findProductByBarcode(value);
+    if (barcodeProduct) {
+      completeScan(barcodeProduct, true);
+      lastNumericScanAtRef.current = performance.now();
+      return;
+    }
+
+    const burst = isScannerBurst(value, searchTerm);
+    setSearchTerm(value);
     const input = searchInputRef.current;
     // Older stickers encode the SKU. Keep normal SKU typing in search mode.
-    const product = findProductByBarcode(value) ?? (burst ? findProductByScan(value) : undefined);
+    const product = burst ? findProductByScan(value) : undefined;
     if (input && product) {
-      afterScanSettles(input, value, () => completeSearchScan(product));
+      afterScanSettles(input, value, () => completeScan(product, true));
     }
   };
 
   const handleScanTerminator = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    // Some keyboard scanners send Tab or Enter before the scan timer settles.
     if (event.shiftKey || (event.key !== "Tab" && event.key !== "Enter")) return;
-    if (barcodeScanRef.current.timer === undefined) return;
 
     const input = event.target;
     if (!(input instanceof HTMLInputElement)) return;
     if (input !== barcodeInputRef.current && input !== searchInputRef.current) return;
 
+    // A complete numeric barcode was already added. Consume its trailing key.
+    if (!input.value && performance.now() - lastNumericScanAtRef.current <= BARCODE_SUFFIX_WINDOW_MS) {
+      lastNumericScanAtRef.current = -Infinity;
+      event.preventDefault();
+      event.stopPropagation();
+      focusBarcodeInput();
+      return;
+    }
+
+    if (barcodeScanRef.current.timer === undefined) return;
     const product = findProductByScan(input.value);
     if (!product) return;
 
@@ -896,7 +923,7 @@ export default function PosBillingPage({
     if (input === barcodeInputRef.current) {
       input.form?.requestSubmit();
     } else {
-      completeSearchScan(product);
+      completeScan(product, true);
     }
   };
 
