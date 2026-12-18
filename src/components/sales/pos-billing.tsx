@@ -811,6 +811,7 @@ export default function PosBillingPage({
   const isScannerBurst = (value: string, previousValue: string) => {
     const scan = barcodeScanRef.current;
     clearTimeout(scan.timer);
+    scan.timer = undefined;
     const now = performance.now();
     const appendedCharacter =
       value.length === previousValue.length + 1 && value.startsWith(previousValue);
@@ -828,6 +829,7 @@ export default function PosBillingPage({
     onScan: () => void,
   ) => {
     barcodeScanRef.current.timer = setTimeout(() => {
+      barcodeScanRef.current.timer = undefined;
       if (document.activeElement === input && input.value === value) {
         onScan();
       }
@@ -856,6 +858,14 @@ export default function PosBillingPage({
     }
   };
 
+  const completeSearchScan = (product: POSProduct) => {
+    resetBarcodeScan();
+    addToCart(product);
+    setSearchTerm("");
+    setBarcodeInput("");
+    focusBarcodeInput();
+  };
+
   const handleProductSearchChange = (value: string) => {
     const burst = isScannerBurst(value, searchTerm);
     setSearchTerm(value);
@@ -865,13 +875,28 @@ export default function PosBillingPage({
     // Older stickers encode the SKU. Keep normal SKU typing in search mode.
     const product = findProductByBarcode(value) ?? (burst ? findProductByScan(value) : undefined);
     if (input && product) {
-      afterScanSettles(input, value, () => {
-        resetBarcodeScan();
-        addToCart(product);
-        setSearchTerm("");
-        setBarcodeInput("");
-        focusBarcodeInput();
-      });
+      afterScanSettles(input, value, () => completeSearchScan(product));
+    }
+  };
+
+  const handleScanTerminator = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Some keyboard scanners send Tab or Enter before the scan timer settles.
+    if (event.shiftKey || (event.key !== "Tab" && event.key !== "Enter")) return;
+    if (barcodeScanRef.current.timer === undefined) return;
+
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    if (input !== barcodeInputRef.current && input !== searchInputRef.current) return;
+
+    const product = findProductByScan(input.value);
+    if (!product) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (input === barcodeInputRef.current) {
+      input.form?.requestSubmit();
+    } else {
+      completeSearchScan(product);
     }
   };
 
@@ -1408,7 +1433,10 @@ export default function PosBillingPage({
 
       {/* ── Top Search Bar & Barcode Scanner ── */}
       <div className="relative w-full">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 items-center">
+        <div
+          className="grid grid-cols-1 gap-3 md:grid-cols-12 items-center"
+          onKeyDownCapture={handleScanTerminator}
+        >
           {/* Search by SKU or name */}
           <div
             className="md:col-span-6 rounded-xl border border-border bg-card p-2 shadow-sm"
